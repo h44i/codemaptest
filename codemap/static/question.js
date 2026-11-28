@@ -1,0 +1,445 @@
+const questionPanel = document.querySelector('.question-panel');
+
+if (questionPanel) {
+  const workspace = document.querySelector('.workspace');
+  const trigger = workspace.querySelector('.question-trigger');
+  const dismiss = questionPanel.querySelector('.question-dismiss');
+  const separateQuestionView = matchMedia('(max-width: 60rem)');
+  const tablist = questionPanel.querySelector('.question-tabs');
+  const tabs = Array.from(tablist.querySelectorAll('[role="tab"]'), (button) => {
+    const panel = document.getElementById(button.getAttribute('aria-controls'));
+    return { button, panel, body: panel.querySelector('.question-body'), scrollTop: 0 };
+  });
+  const [questions, map] = tabs;
+  const questionForm = questionPanel.querySelector('.question-form');
+  const input = questionForm.elements.question;
+  const submit = questionForm.querySelector('button');
+  const questionStatus = questionForm.querySelector('.question-status');
+  const questionError = questionForm.querySelector('.question-error');
+  const historyEntries = questions.panel.querySelector('.question-entries');
+  const historyStatus = questions.panel.querySelector('.history-status');
+  const historyError = questions.panel.querySelector('.history-error');
+  const historyRetry = questions.panel.querySelector('.history-retry');
+  const mapEntries = map.panel.querySelector('.question-entries');
+  const mapStatus = map.panel.querySelector('.map-status');
+  const mapError = map.panel.querySelector('.map-error');
+  const mapAction = map.panel.querySelector('.map-action');
+  const graphButton = questionPanel.querySelector('.graph-open');
+  const graphView = workspace.querySelector('.graph-view');
+  const graphStatus = graphView.querySelector('.graph-status');
+  const graphError = graphView.querySelector('.graph-error');
+  const graphRetry = graphView.querySelector('.graph-retry');
+  const sourceError = questionPanel.querySelector('.question-source-error');
+  const entryTemplate = questionPanel.querySelector('.question-entry-template');
+  const sourceTemplate = questionPanel.querySelector('.question-source-template');
+  const { repository, sha, historyUrl, mapUrl } = questionPanel.dataset;
+  const snapshot = { repository, sha };
+  let activeTab = questions;
+  let showLatestQuestion = false;
+  let mapMethod = 'GET';
+  let displayedMap;
+  let graphLoading = false;
+  let graphLoaded = false;
+  let graphPayload;
+  let sourceReturnLink;
+  let navigation;
+
+  function saveScroll() {
+    if (!questionPanel.hidden) activeTab.scrollTop = activeTab.body.scrollTop;
+  }
+
+  function restoreScroll() {
+    if (questionPanel.hidden) return;
+    if (activeTab === questions && showLatestQuestion) {
+      questions.body.scrollTop = questions.body.scrollHeight;
+      questions.scrollTop = questions.body.scrollTop;
+      showLatestQuestion = false;
+      return;
+    }
+    activeTab.body.scrollTop = activeTab.scrollTop;
+  }
+
+  function setPanelOpen(open) {
+    saveScroll();
+    questionPanel.hidden = !open;
+    trigger.setAttribute('aria-expanded', String(open));
+    restoreScroll();
+  }
+
+  function focusPanel() {
+    let target = activeTab === questions ? input : map.button;
+    if (separateQuestionView.matches && sourceReturnLink) {
+      target = activeTab.panel.contains(sourceReturnLink) ? sourceReturnLink : activeTab.button;
+    }
+    sourceReturnLink = undefined;
+    target.focus({ preventScroll: true });
+  }
+
+  function showTab(tab) {
+    if (tab === activeTab) return;
+    saveScroll();
+    activeTab.panel.hidden = true;
+    activeTab.button.setAttribute('aria-selected', 'false');
+    activeTab.button.tabIndex = -1;
+    activeTab = tab;
+    tab.panel.hidden = false;
+    tab.button.setAttribute('aria-selected', 'true');
+    tab.button.tabIndex = 0;
+    sourceError.hidden = true;
+    restoreScroll();
+    if (tab === map && mapError.hidden) updateMap('GET');
+  }
+
+  for (const tab of tabs) {
+    tab.button.addEventListener('click', () => showTab(tab));
+  }
+
+  tablist.addEventListener('keydown', (event) => {
+    if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+    event.preventDefault();
+    const nextTab = activeTab === questions ? map : questions;
+    showTab(nextTab);
+    nextTab.button.focus();
+  });
+
+  function focusSource() {
+    const target = workspace.querySelector('.source-scroll') || workspace.querySelector('.file-view .github-link');
+    target?.focus({ preventScroll: true });
+    return Boolean(target);
+  }
+
+  function showSourceRange(focus = false) {
+    const range = workspace.querySelector('.source-range');
+    if (range) range.closest('.source-scroll').scrollTop = range.offsetTop;
+    if (focus) focusSource();
+  }
+
+  function returnToWorkbench() {
+    sourceReturnLink = undefined;
+    setPanelOpen(false);
+    if (separateQuestionView.matches) setGraphOpen(false);
+    if (separateQuestionView.matches && workspace.querySelector('.file-view')) {
+      workspace.dataset.mobileView = 'file';
+      if (focusSource()) return;
+    }
+    trigger.focus({ preventScroll: true });
+  }
+
+  trigger.addEventListener('click', () => {
+    workspace.querySelector('.repository-switch').open = false;
+    setPanelOpen(true);
+    focusPanel();
+  });
+
+  dismiss.addEventListener('click', returnToWorkbench);
+  questionPanel.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') returnToWorkbench();
+  });
+
+  function snapshotUrl(url) {
+    const target = new URL(url);
+    for (const [name, value] of Object.entries(snapshot)) target.searchParams.set(name, value);
+    return target;
+  }
+
+  async function requestJson(url, fallback, payload) {
+    const options = { cache: 'no-store' };
+    if (payload) {
+      options.method = 'POST';
+      options.headers = { 'Content-Type': 'application/json' };
+      options.body = JSON.stringify(payload);
+    }
+    const response = await fetch(url, options).catch(() => {
+      throw new Error(fallback);
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || data === null) {
+      throw new Error(typeof data?.detail === 'string' ? data.detail : fallback);
+    }
+    return data;
+  }
+
+  function renderEntry(title, text, sources) {
+    const entry = entryTemplate.content.cloneNode(true);
+    entry.querySelector('h3').textContent = title;
+    const description = entry.querySelector('p');
+    for (const [index, fragment] of text.split(/`([^`\n]+)`/).entries()) {
+      if (index % 2 === 0) {
+        description.append(fragment);
+      } else {
+        const code = document.createElement('code');
+        code.textContent = fragment;
+        description.append(code);
+      }
+    }
+    const list = entry.querySelector('.question-sources');
+    for (const source of sources) {
+      const item = sourceTemplate.content.cloneNode(true);
+      const lines = source.start_line === source.end_line
+        ? String(source.start_line)
+        : source.start_line + '–' + source.end_line;
+      item.querySelector('.question-file-link').href = source.file_url;
+      item.querySelector('.question-source-path').textContent = source.path;
+      item.querySelector('.question-source-lines').textContent = lines;
+      const githubLink = item.querySelector('.question-github-link');
+      githubLink.href = source.github_url;
+      githubLink.setAttribute('aria-label', 'Открыть на GitHub ' + source.path + ', строки ' + lines);
+      list.append(item);
+    }
+    return entry;
+  }
+
+  function renderQuestion({ question, answer, sources }) {
+    return renderEntry(question, answer ?? 'Недостаточно данных', sources);
+  }
+
+  async function loadHistory() {
+    if (document.activeElement === historyRetry) questions.body.focus({ preventScroll: true });
+    historyRetry.hidden = true;
+    historyError.hidden = true;
+    historyStatus.textContent = 'Загружаем историю…';
+    submit.disabled = true;
+    try {
+      const entries = await requestJson(snapshotUrl(historyUrl), 'Не удалось загрузить историю вопросов.');
+      historyEntries.replaceChildren(...entries.map(renderQuestion));
+      historyStatus.textContent = entries.length ? '' : 'В этом снимке пока нет вопросов';
+      showLatestQuestion = true;
+      if (activeTab === questions) restoreScroll();
+    } catch (error) {
+      historyStatus.textContent = '';
+      historyError.textContent = error.message;
+      historyError.hidden = false;
+      historyRetry.hidden = false;
+    } finally {
+      submit.disabled = false;
+    }
+  }
+
+  historyRetry.addEventListener('click', loadHistory);
+  questionForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    const question = input.value.trim();
+    questionError.hidden = true;
+    if (!question) {
+      questionError.textContent = 'Введите вопрос по коду.';
+      questionError.hidden = false;
+      input.focus();
+      return;
+    }
+
+    const restoreInputFocus = document.activeElement === submit;
+    submit.disabled = true;
+    historyRetry.disabled = true;
+    input.readOnly = true;
+    questionStatus.textContent = 'Ищем фрагменты и готовим ответ…';
+    try {
+      const result = await requestJson(
+        questionForm.action, 'Не удалось получить ответ. Попробуйте ещё раз.', { question, ...snapshot },
+      );
+      historyEntries.append(renderQuestion({ question, ...result }));
+      historyStatus.textContent = '';
+      input.value = '';
+      if (activeTab === questions && !questionPanel.hidden) {
+        showLatestQuestion = true;
+        restoreScroll();
+      }
+    } catch (error) {
+      questionError.textContent = error.message;
+      questionError.hidden = false;
+    } finally {
+      submit.disabled = false;
+      historyRetry.disabled = false;
+      input.readOnly = false;
+      questionStatus.textContent = '';
+      if (restoreInputFocus && document.activeElement === document.body && !questionPanel.hidden && activeTab === questions) {
+        input.focus({ preventScroll: true });
+      }
+    }
+  });
+
+  async function updateMap(method) {
+    if (mapAction.getAttribute('aria-disabled') === 'true') return;
+    mapMethod = method;
+    const building = method === 'POST';
+    mapError.hidden = true;
+    mapAction.setAttribute('aria-disabled', 'true');
+    if (building || !mapEntries.firstElementChild) {
+      mapStatus.textContent = building ? 'Строим карту…' : 'Загружаем карту…';
+    }
+    try {
+      const { groups } = await (building
+        ? requestJson(mapUrl, 'Не удалось построить карту.', snapshot)
+        : requestJson(snapshotUrl(mapUrl), 'Не удалось загрузить карту.'));
+      const focusResults = document.activeElement === mapAction && groups.length > 0;
+      const mapContent = JSON.stringify(groups);
+      if (mapContent !== displayedMap) {
+        if (activeTab === map) saveScroll();
+        mapStatus.textContent = '';
+        mapEntries.replaceChildren(...groups.map(({ name, description, sources }) => renderEntry(name, description, sources)));
+        displayedMap = mapContent;
+        if (activeTab === map) restoreScroll();
+      }
+      mapAction.hidden = groups.length > 0;
+      mapAction.textContent = 'Построить карту';
+      mapMethod = 'POST';
+      if (focusResults) map.body.focus({ preventScroll: true });
+    } catch (error) {
+      mapError.textContent = error.message;
+      mapError.hidden = false;
+      mapAction.textContent = 'Повторить';
+      mapAction.hidden = false;
+    } finally {
+      mapAction.removeAttribute('aria-disabled');
+      mapStatus.textContent = '';
+    }
+  }
+
+  mapAction.addEventListener('click', () => updateMap(mapMethod));
+
+  function setGraphOpen(open) {
+    graphView.hidden = !open;
+    graphButton.setAttribute('aria-expanded', String(open));
+    if (open) workspace.dataset.centerView = 'graph';
+    else delete workspace.dataset.centerView;
+  }
+
+  function closeGraph() {
+    setGraphOpen(false);
+    workspace.dataset.mobileView = 'file';
+    if (separateQuestionView.matches) setPanelOpen(false);
+  }
+
+  async function loadGraph() {
+    if (graphLoading || graphLoaded) return;
+    graphLoading = true;
+    graphRetry.hidden = true;
+    graphError.hidden = true;
+    graphStatus.textContent = 'Загружаем граф…';
+    try {
+      graphPayload ??= await Promise.all([
+        import('./import-graph.mjs'),
+        requestJson(snapshotUrl(graphView.dataset.url), 'Не удалось загрузить граф импортов.'),
+      ]);
+      if (!graphView.clientWidth) {
+        graphStatus.textContent = '';
+        return;
+      }
+      const [{ renderImportGraph }, data] = graphPayload;
+      if (data.nodes.length) {
+        const controls = graphView.querySelector('.graph-controls');
+        controls.hidden = false;
+        renderImportGraph(graphView, data, (url) => navigateWorkbench(url, { graphFile: true }));
+      }
+      graphStatus.textContent = data.edges.length
+        ? 'Стрелки направлены к импортируемым файлам.'
+        : data.nodes.length ? 'Внутренние импорты не найдены.' : 'В снимке нет Python-файлов.';
+      graphLoaded = true;
+    } catch (error) {
+      graphView.querySelector('.graph-controls').hidden = true;
+      graphStatus.textContent = '';
+      graphError.textContent = error instanceof Error && error.message.startsWith('Снимок изменился')
+        ? error.message : 'Не удалось загрузить граф импортов.';
+      graphError.hidden = false;
+      graphRetry.hidden = false;
+    } finally {
+      graphLoading = false;
+    }
+  }
+
+  graphButton.addEventListener('click', () => {
+    if (!graphView.hidden) {
+      closeGraph();
+      if (questionPanel.hidden) focusSource();
+      return;
+    }
+    showTab(map);
+    setGraphOpen(true);
+    if (separateQuestionView.matches) setPanelOpen(false);
+    graphView.focus({ preventScroll: true });
+    loadGraph();
+  });
+
+  graphView.querySelector('.graph-close').addEventListener('click', () => {
+    closeGraph();
+    focusSource();
+  });
+
+  graphRetry.addEventListener('click', () => {
+    graphView.focus({ preventScroll: true });
+    loadGraph();
+  });
+
+  async function navigateWorkbench(url, { sourceLink, graphFile = false, restoreView } = {}) {
+    const navigationError = graphFile ? graphError : sourceError;
+    navigationError.hidden = true;
+    navigation?.abort();
+    const request = new AbortController();
+    navigation = request;
+
+    try {
+      const response = await fetch(url, { signal: request.signal });
+      if (!response.ok) throw new Error('Source unavailable');
+      const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+      if (request.signal.aborted) return;
+      const nextPanel = page.querySelector('.question-panel');
+      const nextWorkbench = page.querySelector('.workbench');
+      if (nextPanel?.dataset.repository !== repository || nextPanel.dataset.sha !== sha
+          || !nextWorkbench || (sourceLink && !nextWorkbench.querySelector('.source-range'))
+          || (graphFile && nextWorkbench.querySelector('.tree-link[aria-current]')?.title !== new URL(url).searchParams.get('file'))) {
+        throw new Error('Source snapshot changed');
+      }
+
+      if (sourceLink || graphFile) {
+        history.replaceState({
+          codemapSource: true, panelOpen: !questionPanel.hidden, mobileView: workspace.dataset.mobileView,
+          graphOpen: !graphView.hidden,
+        }, '');
+        history.pushState({ codemapSource: true, panelOpen: !separateQuestionView.matches, mobileView: 'file' }, '', url);
+      }
+      workspace.querySelector('.workbench').replaceWith(nextWorkbench);
+      workspace.querySelector('.import-form').action = page.querySelector('.import-form').action;
+      workspace.dataset.mobileView = restoreView?.mobileView ?? 'file';
+      setGraphOpen(Boolean(restoreView?.graphOpen));
+      if (restoreView) {
+        setPanelOpen(restoreView.panelOpen);
+      } else if (separateQuestionView.matches) {
+        sourceReturnLink = sourceLink;
+        setPanelOpen(false);
+      }
+
+      workspace.querySelector('.tree-link[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      const panelCoversCode = !questionPanel.hidden && separateQuestionView.matches;
+      if (restoreView && panelCoversCode) focusPanel();
+      else if (!graphView.hidden) graphView.focus({ preventScroll: true });
+      else showSourceRange(!panelCoversCode);
+    } catch {
+      if (request.signal.aborted) return;
+      if (restoreView) {
+        location.reload();
+      } else {
+        navigationError.textContent = graphFile
+          ? 'Не удалось открыть файл текущего снимка. Повторите переход.'
+          : 'Не удалось открыть источник. Повторите переход.';
+        navigationError.hidden = false;
+      }
+    }
+  }
+
+  questionPanel.addEventListener('click', (event) => {
+    const link = event.target.closest('.question-file-link');
+    if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    navigateWorkbench(link.href, { sourceLink: link });
+  });
+
+  window.addEventListener('popstate', (event) => {
+    if (event.state?.codemapSource) navigateWorkbench(location.href, { restoreView: event.state });
+  });
+
+  trigger.hidden = false;
+  const requestedFile = new URLSearchParams(location.search).has('file');
+  setPanelOpen(!separateQuestionView.matches || !requestedFile);
+  showSourceRange();
+  loadHistory();
+}

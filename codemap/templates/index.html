@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>{% if snapshot %}{{ snapshot.repository }} — {% endif %}CodeMap</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}">
+  <script src="{{ url_for('static', path='import.js') }}" defer></script>
+  {% if snapshot %}
+    <script src="{{ url_for('static', path='panel-resize.js') }}" defer></script>
+    <script src="{{ url_for('static', path='question.js') }}" defer></script>
+  {% endif %}
+</head>
+<body>
+  {% macro icon(name, class_name='') %}
+    <svg class="icon {{ class_name }}" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+         stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      {% if name == 'chevron' %}<path d="m6 4 4 4-4 4"/>
+      {% elif name == 'folder' %}<path d="M1.75 5a1 1 0 0 1 1-1h3l1.5 1.5h6a1 1 0 0 1 1 1v5.75a1 1 0 0 1-1 1H2.75a1 1 0 0 1-1-1Z"/>
+      {% elif name == 'file' %}<path d="M4 2h5l3 3v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1Z M9 2v3h3 M5.5 8h4 M5.5 10.5h4"/>
+      {% elif name == 'copy' %}<rect x="5.75" y="5.75" width="7.75" height="7.75" rx="1.5"/><path d="M3.5 10.25h-.25a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v.25"/>
+      {% elif name == 'check' %}<path d="m3.25 8.25 3.2 3.2 6.3-6.3"/>
+      {% elif name == 'panel' %}<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M9.5 3v10"/>
+      {% elif name == 'external' %}<path d="M9 3h4v4 M13 3 7 9 M6.5 3.75H4a1 1 0 0 0-1 1V12a1 1 0 0 0 1 1h7.25a1 1 0 0 0 1-1V9.5"/>
+      {% endif %}
+    </svg>
+  {% endmacro %}
+  {% macro import_panel() %}
+    <div class="import-panel">
+      <form class="import-form" method="post" action="{{ import_action }}" novalidate>
+        <label for="repo-url">URL репозитория GitHub</label>
+        <div class="form-row">
+          <input id="repo-url" name="url" type="url" maxlength="300" spellcheck="false" autocomplete="off"
+                 placeholder="https://github.com/owner/repo" value="{{ url }}" required
+                 aria-describedby="import-hint{% if message %} import-error{% endif %}"
+                 {% if message %}aria-invalid="true"{% endif %}>
+          <button class="import-button" type="submit">Импортировать</button>
+        </div>
+        <p id="import-hint" class="hint">
+          <span>Пример <code>https://github.com/pallets/click</code></span>
+          <span>До {{ max_files }} файлов и 2 МБ текста</span>
+        </p>
+        {% if message %}<p id="import-error" class="error" role="alert">{{ message }}</p>{% endif %}
+      </form>
+      <p class="loading" role="status"></p>
+    </div>
+  {% endmacro %}
+  <main class="workspace{% if not snapshot %} workspace-empty{% endif %}" data-mobile-view="{{ mobile_view }}">
+    {% macro file_tree(directory, depth=0, prefix='') %}
+      <ul class="tree" style="--depth: {{ depth }}" role="list">
+        {% for name, child in directory.folders.items() %}
+          {% set branch = prefix ~ name ~ '/' %}
+          <li>
+            <details{% if (depth == 0 and name == 'src') or (selected_file and selected_file.path.startswith(branch)) %} open{% endif %}>
+              <summary class="tree-row">
+                {{ icon('chevron', 'tree-chevron') }}
+                {{ icon('folder', 'entry-icon') }}
+                <span class="row-name" title="{{ name }}">{{ name }}</span>
+              </summary>
+              {{ file_tree(child, depth + 1, branch) }}
+            </details>
+          </li>
+        {% endfor %}
+        {% for name, path in directory.files %}
+          <li>
+            <a class="tree-row tree-link" href="{{ index_url.include_query_params(file=path) }}"
+               title="{{ path }}"{% if selected_file and selected_file.path == path %} aria-current="page"{% endif %}>
+              {{ icon('file', 'entry-icon') }}
+              <span class="row-name">{{ name }}</span>
+            </a>
+          </li>
+        {% endfor %}
+      </ul>
+    {% endmacro %}
+
+    {% if snapshot %}
+      <section class="repository-panel" aria-labelledby="repository-title">
+        <header class="panel-heading">
+          <div class="repository-identity">
+            {% set owner, name = snapshot.repository.split('/', 1) %}
+            <h1 id="repository-title" title="{{ snapshot.repository }}"><span class="repository-owner">{{ owner }}/</span>{{ name }}</h1>
+            <span class="brand">CodeMap</span>
+          </div>
+          <div class="commit">
+            <span class="commit-static"><span class="commit-label">SHA</span><code>{{ snapshot.sha[:7] }}</code></span>
+            <button class="command copy-sha" type="button" data-sha="{{ snapshot.sha }}" aria-label="Копировать SHA" aria-describedby="short-sha"
+                    title="Копировать полный SHA" hidden>
+              <span class="commit-label" aria-hidden="true">SHA</span>
+              <code id="short-sha">{{ snapshot.sha[:7] }}</code>
+              {{ icon('copy', 'copy-icon') }}
+              {{ icon('check', 'copied-icon') }}
+            </button>
+            <div class="copy-feedback">
+              <p class="copy-status" role="status"></p>
+              <div class="sha-fallback" hidden>
+                <label for="full-sha">Полный SHA</label>
+                <input id="full-sha" value="{{ snapshot.sha }}" readonly>
+              </div>
+            </div>
+          </div>
+          <details class="repository-switch"{% if message %} open{% endif %}>
+            <summary class="command switch-trigger" aria-label="Сменить репозиторий">
+              <span>Сменить<span class="switch-label-detail"> репозиторий</span></span>
+              {{ icon('chevron', 'switch-chevron') }}
+            </summary>
+            {{ import_panel() }}
+          </details>
+          <button class="command question-trigger" type="button" aria-controls="question-panel" aria-expanded="false" hidden>
+            {{ icon('panel') }}<span>Карта и вопросы</span>
+          </button>
+        </header>
+      </section>
+      <div class="workbench">
+        <nav class="file-browser" aria-labelledby="files-title">
+          <div class="pane-heading tree-heading">
+            <h2 id="files-title">Файлы</h2>
+            <span class="file-count" title="Всего файлов">{{ snapshot.paths | length }}</span>
+          </div>
+          <div class="tree-scroll">{{ file_tree(tree) }}</div>
+        </nav>
+        {% if selected_file %}
+          <section class="file-view" aria-labelledby="file-title">
+            <header class="pane-heading file-heading">
+              <a class="command back-to-tree" href="{{ index_url.include_query_params(file=selected_file.path, view='tree') }}">
+                {{ icon('chevron', 'back-chevron') }}<span>К дереву</span>
+              </a>
+              <div class="file-location" title="{{ selected_file.path }}">
+                {{ icon('file') }}
+                <h2 id="file-title"><code>{{ selected_file.path }}</code></h2>
+              </div>
+              <a class="command github-link" href="{{ github_url }}" target="_blank" rel="noopener noreferrer"
+                 aria-label="Открыть на GitHub" title="Открыть на GitHub">
+                <span class="github-label">GitHub</span>{{ icon('external') }}
+              </a>
+            </header>
+            {% if line_numbers %}
+              <div class="source-scroll" tabindex="0" role="region"
+                   aria-label="Содержимое файла{% if selected_lines %}, выделены строки {{ selected_lines[0] }}–{{ selected_lines[1] }}{% endif %}">
+                <div class="source-contents"{% if selected_lines %} style="--range-offset: {{ selected_lines[0] - 1 }}; --range-length: {{ selected_lines[1] - selected_lines[0] + 1 }}"{% endif %}>
+                  {% if selected_lines %}<span id="cited-lines" class="source-range" aria-hidden="true"></span>{% endif %}
+                  <pre class="source-gutter" aria-hidden="true">{{ line_numbers }}</pre>
+                  <pre class="source-code"><code>
+                    {%- if source_fragments is none -%}
+                      {{ source_text }}
+                    {%- else -%}
+                      {%- for css_class, fragment in source_fragments -%}
+                        {%- if css_class -%}
+                          <span class="{{ css_class }}">{{ fragment }}</span>
+                        {%- else -%}
+                          {{ fragment }}
+                        {%- endif -%}
+                      {%- endfor -%}
+                    {%- endif -%}
+                  </code></pre>
+                </div>
+              </div>
+            {% else %}
+              <p class="source-empty">Файл пуст.</p>
+            {% endif %}
+          </section>
+        {% else %}
+          <p class="source-empty">В снимке нет файлов.</p>
+        {% endif %}
+      </div>
+      <section id="import-graph" class="graph-view" aria-labelledby="graph-title" data-url="{{ graph_url }}" tabindex="-1" hidden>
+        <header class="pane-heading graph-heading">
+          <h2 id="graph-title">Граф импортов</h2>
+          <button class="command graph-close" type="button">К коду</button>
+        </header>
+        <form class="graph-controls" hidden>
+          <label for="graph-file">Файл</label>
+          <select id="graph-file" name="file"></select>
+          <button class="command" type="submit">Открыть файл</button>
+          <button class="command graph-fit" type="button">Уместить</button>
+        </form>
+        <div class="graph-feedback">
+          <p class="loading graph-status" role="status"></p>
+          <p class="error graph-error" role="alert" hidden></p>
+          <button class="command graph-retry" type="button" hidden>Повторить</button>
+        </div>
+        <div class="graph-frame" aria-hidden="true"><div class="graph-canvas"></div></div>
+      </section>
+      <aside id="question-panel" class="question-panel" aria-label="Вопросы и карта"
+             data-repository="{{ snapshot.repository }}" data-sha="{{ snapshot.sha }}"
+             data-history-url="{{ history_url }}" data-map-url="{{ map_url }}" hidden>
+        <div class="panel-resize" role="separator" aria-label="Ширина панели «Карта и вопросы»"
+             aria-orientation="vertical" aria-controls="question-panel" tabindex="0"></div>
+        <header class="pane-heading question-heading">
+          <div class="question-tabs" role="tablist" aria-label="Работа со снимком">
+            <button id="questions-tab" class="command" type="button" role="tab"
+                    aria-selected="true" aria-controls="questions-content">Вопросы</button>
+            <button id="map-tab" class="command" type="button" role="tab"
+                    aria-selected="false" aria-controls="map-content" tabindex="-1">Карта</button>
+          </div>
+          <button class="command graph-open" type="button" aria-controls="import-graph" aria-expanded="false">Граф</button>
+          <button class="command question-dismiss" type="button">Закрыть</button>
+        </header>
+        <p class="error question-source-error" role="alert" hidden></p>
+        <div id="questions-content" class="question-tab-panel" role="tabpanel" aria-labelledby="questions-tab">
+          <div class="question-body" role="region" aria-label="История вопросов" tabindex="0">
+            <p class="loading history-status" role="status"></p>
+            <p class="error history-error" role="alert" hidden></p>
+            <button class="command history-retry" type="button" hidden>Повторить</button>
+            <div class="question-entries"></div>
+          </div>
+          <form class="question-form" method="post" action="{{ question_action }}">
+            <label for="code-question">Вопрос к текущему снимку</label>
+            <div class="form-row">
+              <input id="code-question" name="question" maxlength="500" autocomplete="off" enterkeyhint="send" required
+                     placeholder="{% if snapshot.repository == 'pallets/click' %}Где Click преобразует значение опции в целое число?{% else %}Где обрабатывается входное значение?{% endif %}">
+              <button class="import-button" type="submit">Спросить</button>
+            </div>
+            <p class="loading question-status" role="status"></p>
+            <p class="error question-error" role="alert" hidden></p>
+          </form>
+        </div>
+        <div id="map-content" class="question-tab-panel" role="tabpanel" aria-labelledby="map-tab" hidden>
+          <div class="question-body" role="region" aria-label="Карта репозитория" tabindex="0">
+            <p class="loading map-status" role="status"></p>
+            <p class="error map-error" role="alert" hidden></p>
+            <button class="command map-action" type="button" hidden>Построить карту</button>
+            <div class="question-entries"></div>
+          </div>
+        </div>
+        <template class="question-entry-template">
+          <article class="question-entry">
+            <h3></h3>
+            <p></p>
+            <ul class="question-sources" aria-label="Источники" role="list"></ul>
+          </article>
+        </template>
+        <template class="question-source-template">
+          <li class="question-source">
+            <a class="command question-file-link">
+              {{ icon('file') }}<code class="question-source-path"></code><code class="question-source-lines"></code>
+            </a>
+            <a class="command github-link question-github-link" target="_blank" rel="noopener noreferrer">
+              <span class="github-label">GitHub</span>{{ icon('external') }}
+            </a>
+          </li>
+        </template>
+      </aside>
+    {% else %}
+      <section class="repository-panel empty" aria-labelledby="empty-title">
+        <header class="panel-heading">
+          <h1 id="empty-title">Снимков пока нет</h1>
+          <span class="brand">CodeMap</span>
+        </header>
+        {{ import_panel() }}
+      </section>
+    {% endif %}
+  </main>
+</body>
+</html>

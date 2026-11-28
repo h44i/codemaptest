@@ -1,0 +1,19 @@
+/Требования и контекст/
+/.idea/
+/artifacts/
+/.agents/skills/*
+!/.agents/skills/codemap-citation-check/
+
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.env
+.env.*
+!.env.example
+
+*.sqlite3
+*.sqlite3-*
+
+*.log
+*.log.*
