@@ -1,3 +1,4 @@
+import os
 import sqlite3
 import subprocess
 from collections.abc import Iterator
@@ -5,7 +6,7 @@ from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import FastAPI, Form, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -16,7 +17,7 @@ from pygments.lexers.python import PythonLexer
 from pygments.token import Comment, Keyword, Name, Operator, String
 from starlette.concurrency import run_in_threadpool
 
-from codemap import dependencies, qa, repository, storage
+from codemap import dependencies, guide, qa, repository, search, storage
 
 PACKAGE = Path(__file__).resolve().parent
 DEFAULT_DATABASE = PACKAGE.parent / "data" / "codemap.sqlite3"
@@ -45,6 +46,11 @@ class QuestionRequest(SnapshotIdentity):
     question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=qa.QUESTION_LIMIT)]
 
 
+class SearchRequest(SnapshotIdentity):
+    query: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=qa.QUESTION_LIMIT)]
+    mode: Literal["text", "semantic"] = "text"
+
+
 class AnswerSource(BaseModel):
     path: str
     start_line: int
@@ -71,6 +77,26 @@ class MapGroupResponse(BaseModel):
 
 class RepositoryMapResponse(BaseModel):
     groups: list[MapGroupResponse]
+
+
+class SearchHit(AnswerSource):
+    text: str
+
+
+class SearchResponse(BaseModel):
+    hits: list[SearchHit]
+    semantic_available: bool
+
+
+class GuideItemResponse(BaseModel):
+    source: AnswerSource
+    description: str | None
+
+
+class GuideResponse(BaseModel):
+    entry_points: list[GuideItemResponse]
+    central_modules: list[GuideItemResponse]
+    reading_order: list[GuideItemResponse]
 
 
 class ImportNode(BaseModel):
@@ -209,6 +235,14 @@ def map_response(
     ])
 
 
+def guide_items(
+    request: Request, snapshot: SnapshotIdentity, items: list[guide.GuideItem],
+) -> list[GuideItemResponse]:
+    ranges = [storage.SourceRange(item.path, item.start_line, item.end_line) for item in items]
+    return [GuideItemResponse(source=source, description=item.description)
+            for item, source in zip(items, source_links(request, snapshot, ranges), strict=True)]
+
+
 def create_app(database: Path = DEFAULT_DATABASE) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -266,6 +300,9 @@ def create_app(database: Path = DEFAULT_DATABASE) -> FastAPI:
                 "history_url": request.url_for("get_question_history"),
                 "map_url": request.url_for("get_repository_map"),
                 "graph_url": request.url_for("get_import_graph"),
+                "search_url": request.url_for("search_snapshot"),
+                "guide_url": request.url_for("get_guide"),
+                "semantic_enabled": bool(os.getenv("CODEMAP_EMBEDDING_MODEL", "").strip()),
                 "url": url,
                 "message": message,
                 "max_files": repository.MAX_FILES,
@@ -296,6 +333,40 @@ def create_app(database: Path = DEFAULT_DATABASE) -> FastAPI:
             )
             for entry in entries
         ]
+
+    @app.get("/search", response_model=SearchResponse)
+    def search_snapshot(
+        request: Request, response: Response, query: Annotated[SearchRequest, Query()],
+    ) -> SearchResponse:
+        response.headers["Cache-Control"] = "no-store"
+        try:
+            with snapshot_errors():
+                chunks = search.find(database, query.repository, query.sha, query.query, mode=query.mode)
+                if query.mode == "semantic":
+                    storage.check_snapshot(database, query.repository, query.sha)
+        except search.EmbeddingUnavailable as error:
+            raise HTTPException(503, "Поиск по смыслу недоступен. Выберите поиск по словам.") from error
+        ranges = [storage.SourceRange(chunk.path, chunk.start_line, chunk.end_line) for chunk in chunks]
+        sources = source_links(request, query, ranges)
+        return SearchResponse(
+            hits=[SearchHit(**source.model_dump(), text=chunk.text)
+                  for source, chunk in zip(sources, chunks, strict=True)],
+            semantic_available=bool(os.getenv("CODEMAP_EMBEDDING_MODEL", "").strip()),
+        )
+
+    @app.get("/guide", response_model=GuideResponse)
+    def get_guide(
+        request: Request, response: Response, snapshot: Annotated[SnapshotIdentity, Query()],
+    ) -> GuideResponse:
+        response.headers["Cache-Control"] = "no-store"
+        with snapshot_errors():
+            files = storage.snapshot_python_files(database, snapshot.repository, snapshot.sha)
+        result = guide.build_guide(files, dependencies.import_edges(files))
+        return GuideResponse(
+            entry_points=guide_items(request, snapshot, result.entry_points),
+            central_modules=guide_items(request, snapshot, result.central_modules),
+            reading_order=guide_items(request, snapshot, result.reading_order),
+        )
 
     @app.get("/map", response_model=RepositoryMapResponse)
     def get_repository_map(

@@ -182,9 +182,10 @@
         </div>
         <div class="graph-frame" aria-hidden="true"><div class="graph-canvas"></div></div>
       </section>
-      <aside id="question-panel" class="question-panel" aria-label="Вопросы и карта"
+      <aside id="question-panel" class="question-panel" aria-label="Вопросы, карта и поиск"
              data-repository="{{ snapshot.repository }}" data-sha="{{ snapshot.sha }}"
-             data-history-url="{{ history_url }}" data-map-url="{{ map_url }}" hidden>
+             data-history-url="{{ history_url }}" data-map-url="{{ map_url }}"
+             data-search-url="{{ search_url }}" data-guide-url="{{ guide_url }}" hidden>
         <div class="panel-resize" role="separator" aria-label="Ширина панели «Карта и вопросы»"
              aria-orientation="vertical" aria-controls="question-panel" tabindex="0"></div>
         <header class="pane-heading question-heading">
@@ -193,6 +194,8 @@
                     aria-selected="true" aria-controls="questions-content">Вопросы</button>
             <button id="map-tab" class="command" type="button" role="tab"
                     aria-selected="false" aria-controls="map-content" tabindex="-1">Карта</button>
+            <button id="search-tab" class="command" type="button" role="tab"
+                    aria-selected="false" aria-controls="search-content" tabindex="-1">Поиск</button>
           </div>
           <button class="command graph-open" type="button" aria-controls="import-graph" aria-expanded="false">Граф</button>
           <button class="command question-dismiss" type="button">Закрыть</button>
@@ -218,10 +221,41 @@
         </div>
         <div id="map-content" class="question-tab-panel" role="tabpanel" aria-labelledby="map-tab" hidden>
           <div class="question-body" role="region" aria-label="Карта репозитория" tabindex="0">
+            <section class="repository-guide" aria-labelledby="guide-title">
+              <h2 id="guide-title">Путеводитель</h2>
+              <p class="loading guide-status" role="status"></p>
+              <p class="error guide-error" role="alert" hidden></p>
+              <button class="command guide-retry" type="button" hidden>Повторить</button>
+              <div class="guide-entries"></div>
+            </section>
             <p class="loading map-status" role="status"></p>
             <p class="error map-error" role="alert" hidden></p>
             <button class="command map-action" type="button" hidden>Построить карту</button>
             <div class="question-entries"></div>
+          </div>
+        </div>
+        <div id="search-content" class="question-tab-panel search-tab-panel" role="tabpanel" aria-labelledby="search-tab" hidden>
+          <form class="search-form" role="search" action="{{ search_url }}">
+            <label for="code-search">Поиск по текущему снимку</label>
+            <div class="form-row">
+              <input id="code-search" name="query" type="search" maxlength="500" autocomplete="off"
+                     spellcheck="false" enterkeyhint="search" required>
+              <button class="import-button" type="submit">Найти</button>
+            </div>
+            {% if semantic_enabled %}
+              <div class="search-mode">
+                <label for="search-mode">Режим</label>
+                <select id="search-mode" name="mode">
+                  <option value="text">По тексту</option>
+                  <option value="semantic">По смыслу</option>
+                </select>
+              </div>
+            {% endif %}
+          </form>
+          <div class="question-body" role="region" aria-label="Результаты поиска" tabindex="0">
+            <p class="loading search-status" role="status"></p>
+            <p class="error search-error" role="alert" hidden></p>
+            <ul class="question-sources search-results" aria-label="Найденные фрагменты" role="list"></ul>
           </div>
         </div>
         <template class="question-entry-template">

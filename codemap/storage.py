@@ -145,6 +145,11 @@ def require_snapshot(connection: sqlite3.Connection, repository: str, sha: str) 
         raise StaleSnapshot
 
 
+def check_snapshot(database: Path, repository: str, sha: str) -> None:
+    with closing(connect(database)) as connection:
+        require_snapshot(connection, repository, sha)
+
+
 def save_question(
     database: Path, repository: str, sha: str, question: str, answer: str | None, sources: list[SourceRange],
 ) -> None:
@@ -229,6 +234,15 @@ def search_snapshot(database: Path, repository: str, sha: str, query: str) -> li
         linked = matching_chunks(connection, definitions, 3)
         ranked = dict.fromkeys([*chunks[:4], *linked, *chunks[4:]])
         return list(ranked)[:8]
+
+
+def all_search_chunks(database: Path, repository: str, sha: str) -> list[SearchChunk]:
+    with closing(connect(database)) as connection, connection:
+        connection.execute("BEGIN")
+        require_snapshot(connection, repository, sha)
+        return [SearchChunk(*row) for row in connection.execute("""
+            SELECT rowid, path, start_line, end_line, source FROM source_chunk ORDER BY rowid
+            """)]
 
 
 def map_chunks(database: Path, repository: str, sha: str) -> list[SearchChunk]:

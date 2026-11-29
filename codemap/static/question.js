@@ -10,7 +10,7 @@ if (questionPanel) {
     const panel = document.getElementById(button.getAttribute('aria-controls'));
     return { button, panel, body: panel.querySelector('.question-body'), scrollTop: 0 };
   });
-  const [questions, map] = tabs;
+  const [questions, map, search] = tabs;
   const questionForm = questionPanel.querySelector('.question-form');
   const input = questionForm.elements.question;
   const submit = questionForm.querySelector('button');
@@ -24,6 +24,16 @@ if (questionPanel) {
   const mapStatus = map.panel.querySelector('.map-status');
   const mapError = map.panel.querySelector('.map-error');
   const mapAction = map.panel.querySelector('.map-action');
+  const guideEntries = map.panel.querySelector('.guide-entries');
+  const guideStatus = map.panel.querySelector('.guide-status');
+  const guideError = map.panel.querySelector('.guide-error');
+  const guideRetry = map.panel.querySelector('.guide-retry');
+  const searchForm = search.panel.querySelector('.search-form');
+  const searchInput = searchForm.elements.query;
+  const searchSubmit = searchForm.querySelector('button');
+  const searchStatus = search.panel.querySelector('.search-status');
+  const searchError = search.panel.querySelector('.search-error');
+  const searchResults = search.panel.querySelector('.search-results');
   const graphButton = questionPanel.querySelector('.graph-open');
   const graphView = workspace.querySelector('.graph-view');
   const graphStatus = graphView.querySelector('.graph-status');
@@ -32,12 +42,14 @@ if (questionPanel) {
   const sourceError = questionPanel.querySelector('.question-source-error');
   const entryTemplate = questionPanel.querySelector('.question-entry-template');
   const sourceTemplate = questionPanel.querySelector('.question-source-template');
-  const { repository, sha, historyUrl, mapUrl } = questionPanel.dataset;
+  const { repository, sha, historyUrl, mapUrl, guideUrl, searchUrl } = questionPanel.dataset;
   const snapshot = { repository, sha };
   let activeTab = questions;
   let showLatestQuestion = false;
   let mapMethod = 'GET';
   let displayedMap;
+  let guideLoading = false;
+  let guideLoaded = false;
   let graphLoading = false;
   let graphLoaded = false;
   let graphPayload;
@@ -67,7 +79,9 @@ if (questionPanel) {
   }
 
   function focusPanel() {
-    let target = activeTab === questions ? input : map.button;
+    let target = activeTab.button;
+    if (activeTab === questions) target = input;
+    if (activeTab === search) target = searchInput;
     if (separateQuestionView.matches && sourceReturnLink) {
       target = activeTab.panel.contains(sourceReturnLink) ? sourceReturnLink : activeTab.button;
     }
@@ -87,7 +101,10 @@ if (questionPanel) {
     tab.button.tabIndex = 0;
     sourceError.hidden = true;
     restoreScroll();
-    if (tab === map && mapError.hidden) updateMap('GET');
+    if (tab === map) {
+      if (guideError.hidden) loadGuide();
+      if (mapError.hidden) updateMap('GET');
+    }
   }
 
   for (const tab of tabs) {
@@ -97,7 +114,9 @@ if (questionPanel) {
   tablist.addEventListener('keydown', (event) => {
     if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
     event.preventDefault();
-    const nextTab = activeTab === questions ? map : questions;
+    const direction = event.key === 'ArrowRight' ? 1 : -1;
+    const nextIndex = (tabs.indexOf(activeTab) + direction + tabs.length) % tabs.length;
+    const nextTab = tabs[nextIndex];
     showTab(nextTab);
     nextTab.button.focus();
   });
@@ -137,7 +156,7 @@ if (questionPanel) {
   });
 
   function snapshotUrl(url) {
-    const target = new URL(url);
+    const target = new URL(url, location.href);
     for (const [name, value] of Object.entries(snapshot)) target.searchParams.set(name, value);
     return target;
   }
@@ -159,6 +178,20 @@ if (questionPanel) {
     return data;
   }
 
+  function renderSource(source) {
+    const item = sourceTemplate.content.firstElementChild.cloneNode(true);
+    const lines = source.start_line === source.end_line
+      ? String(source.start_line)
+      : source.start_line + '–' + source.end_line;
+    item.querySelector('.question-file-link').href = source.file_url;
+    item.querySelector('.question-source-path').textContent = source.path;
+    item.querySelector('.question-source-lines').textContent = lines;
+    const githubLink = item.querySelector('.question-github-link');
+    githubLink.href = source.github_url;
+    githubLink.setAttribute('aria-label', 'Открыть на GitHub ' + source.path + ', строки ' + lines);
+    return item;
+  }
+
   function renderEntry(title, text, sources) {
     const entry = entryTemplate.content.cloneNode(true);
     entry.querySelector('h3').textContent = title;
@@ -172,20 +205,7 @@ if (questionPanel) {
         description.append(code);
       }
     }
-    const list = entry.querySelector('.question-sources');
-    for (const source of sources) {
-      const item = sourceTemplate.content.cloneNode(true);
-      const lines = source.start_line === source.end_line
-        ? String(source.start_line)
-        : source.start_line + '–' + source.end_line;
-      item.querySelector('.question-file-link').href = source.file_url;
-      item.querySelector('.question-source-path').textContent = source.path;
-      item.querySelector('.question-source-lines').textContent = lines;
-      const githubLink = item.querySelector('.question-github-link');
-      githubLink.href = source.github_url;
-      githubLink.setAttribute('aria-label', 'Открыть на GitHub ' + source.path + ', строки ' + lines);
-      list.append(item);
-    }
+    entry.querySelector('.question-sources').append(...sources.map(renderSource));
     return entry;
   }
 
@@ -296,6 +316,100 @@ if (questionPanel) {
   }
 
   mapAction.addEventListener('click', () => updateMap(mapMethod));
+
+  async function loadGuide() {
+    if (guideLoading || guideLoaded) return;
+    guideLoading = true;
+    if (document.activeElement === guideRetry) map.body.focus({ preventScroll: true });
+    guideRetry.hidden = true;
+    guideError.hidden = true;
+    guideStatus.textContent = 'Загружаем путеводитель…';
+    try {
+      const guide = await requestJson(snapshotUrl(guideUrl), 'Не удалось загрузить путеводитель.');
+      const sections = [
+        ['entry_points', 'Точки входа'],
+        ['central_modules', 'Центральные модули'],
+        ['reading_order', 'Порядок чтения'],
+      ];
+      for (const [key, title] of sections) {
+        if (!guide[key].length) continue;
+        const group = document.createElement('section');
+        group.className = 'question-entry';
+        const heading = document.createElement('h3');
+        heading.textContent = title;
+        const list = document.createElement(key === 'reading_order' ? 'ol' : 'ul');
+        list.className = 'question-sources';
+        list.setAttribute('role', 'list');
+        for (const { source, description } of guide[key]) {
+          const item = renderSource(source);
+          if (description) {
+            const detail = document.createElement('p');
+            detail.className = 'guide-description';
+            detail.textContent = description;
+            item.append(detail);
+          }
+          list.append(item);
+        }
+        group.append(heading, list);
+        guideEntries.append(group);
+      }
+      guideStatus.textContent = guideEntries.firstElementChild ? '' : 'В снимке нет файлов для путеводителя';
+      guideLoaded = true;
+    } catch (error) {
+      guideStatus.textContent = '';
+      guideError.textContent = error.message;
+      guideError.hidden = false;
+      guideRetry.hidden = false;
+    } finally {
+      guideLoading = false;
+    }
+  }
+
+  guideRetry.addEventListener('click', loadGuide);
+
+  searchForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (searchSubmit.getAttribute('aria-disabled') === 'true') return;
+    const query = searchInput.value.trim();
+    searchError.hidden = true;
+    if (!query) {
+      searchError.textContent = 'Введите запрос для поиска.';
+      searchError.hidden = false;
+      searchInput.focus();
+      return;
+    }
+
+    const mode = searchForm.elements.mode?.value ?? 'text';
+    const url = snapshotUrl(searchUrl);
+    url.searchParams.set('query', query);
+    url.searchParams.set('mode', mode);
+    searchSubmit.setAttribute('aria-disabled', 'true');
+    searchStatus.textContent = 'Ищем фрагменты…';
+    searchResults.replaceChildren();
+    search.scrollTop = 0;
+    if (activeTab === search) restoreScroll();
+    try {
+      const { hits, semantic_available: semanticAvailable } = await requestJson(url, 'Не удалось выполнить поиск.');
+      if (mode === 'semantic' && !semanticAvailable) {
+        throw new Error('Смысловой поиск сейчас недоступен. Можно выполнить поиск по тексту.');
+      }
+      searchResults.replaceChildren(...hits.map((hit) => {
+        const item = renderSource(hit);
+        const preview = document.createElement('pre');
+        preview.className = 'search-preview';
+        preview.textContent = hit.text;
+        item.append(preview);
+        return item;
+      }));
+      searchStatus.textContent = hits.length ? `Показано фрагментов — ${hits.length}` : 'Совпадений не найдено';
+    } catch (error) {
+      searchStatus.textContent = '';
+      searchError.textContent = error.message;
+      searchError.hidden = false;
+    } finally {
+      searchSubmit.removeAttribute('aria-disabled');
+    }
+  });
 
   function setGraphOpen(open) {
     graphView.hidden = !open;
