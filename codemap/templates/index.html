@@ -291,7 +291,7 @@
     {% else %}
       <section class="repository-panel empty" aria-labelledby="empty-title">
         <header class="panel-heading">
-          <h1 id="empty-title">Снимков пока нет</h1>
+          <h1 id="empty-title">{% if catalog %}Выберите снимок{% else %}Снимков пока нет{% endif %}</h1>
           <span class="brand">CodeMap</span>
         </header>
         {{ import_panel() }}

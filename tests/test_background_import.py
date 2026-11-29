@@ -70,3 +70,12 @@ class BackgroundImportTest(unittest.TestCase):
         self.assertEqual((job["stage"], job["message"]), ("failed", "fixture unavailable"))
         self.assertEqual(storage.active_snapshot(self.database).sha, self.old["sha"])
         self.assertEqual(self.client.post("/import/jobs", json={"url": "https://example.com/a/b"}).status_code, 422)
+
+    def test_a_completed_first_import_can_be_opened_after_leaving_the_page(self):
+        database = self.database.with_name("first-import.sqlite3")
+        with TestClient(create_app(database)) as fresh_client:
+            storage.cache_snapshot(database, **self.old, files=[repository.SourceFile("first.py", "FIRST = True\n")])
+            page = fresh_client.get("/")
+            self.assertIn("Выберите снимок", page.text)
+            self.assertIn(self.old["repository"], page.text)
+            self.assertIn("first.py", fresh_client.post("/snapshots/open", data=self.old).text)
