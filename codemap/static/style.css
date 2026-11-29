@@ -1027,3 +1027,8 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
   .question-panel:has(> .panel-resize[data-collapsed]) > :not(.panel-resize) { display: none; }
   .panel-resize[data-collapsed] { inset-inline: 0; inline-size: 100%; }
 }
+
+/* The graph fills the whole area; the description panel lies over its lower part, so closing it reveals the graph beneath */
+.center-graph { position: relative; }
+.center-graph .graph-frame { grid-row: 2 / -1; }
+.center-graph .graph-dock { position: absolute; inset-inline: 0; inset-block-end: 0; z-index: 2; background: var(--sidebar); }
