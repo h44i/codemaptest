@@ -1,4 +1,4 @@
-name: Portable build (Windows)
+name: Portable build
 
 on:
   workflow_dispatch:
@@ -9,9 +9,28 @@ permissions:
   contents: write
 
 jobs:
-  windows:
-    runs-on: windows-latest
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            archive: CodeMap-portable-windows.zip
+            exe: dist/CodeMap/CodeMap.exe
+          - name: Linux
+            os: ubuntu-22.04
+            archive: CodeMap-portable-linux.tar.gz
+            exe: dist/CodeMap/CodeMap
+          - name: macOS (Apple Silicon)
+            os: macos-latest
+            archive: CodeMap-portable-macos.zip
+            exe: dist/CodeMap/CodeMap
+    env:
+      EXE: ${{ matrix.exe }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -22,13 +41,14 @@ jobs:
           cache: pip
           cache-dependency-path: requirements*.txt
       - name: Install dependencies
-        run: |
-          python -m pip install -r requirements-dev.txt pyinstaller
+        run: python -m pip install -r requirements-dev.txt pyinstaller
       - name: Run tests
         run: python -m unittest discover -s tests
-      - name: Build CodeMap.exe
+      - name: Build CodeMap
         run: pyinstaller codemap.spec --noconfirm --clean
-      - name: Bundle MinGit
+
+      - name: Bundle MinGit and readme (Windows)
+        if: runner.os == 'Windows'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -40,41 +60,52 @@ jobs:
           Expand-Archive "mingit/$name" -DestinationPath dist/CodeMap/git
           Copy-Item packaging/README-portable.txt "dist/CodeMap/ЧИТАЙ-МЕНЯ.txt"
           "Bundled $name"
-      - name: Self-check the built executable
-        run: dist\CodeMap\CodeMap.exe --self-check
-      - name: Smoke-test the web server
-        shell: pwsh
+      - name: Add readme and launcher (macOS and Linux)
+        if: runner.os != 'Windows'
+        shell: bash
         run: |
-          $process = Start-Process dist\CodeMap\CodeMap.exe -ArgumentList '--no-browser' -PassThru `
-            -RedirectStandardOutput server.log -RedirectStandardError server.err
-          try {
-            $ok = $false
-            foreach ($attempt in 1..40) {
-              Start-Sleep -Milliseconds 500
-              try {
-                $response = Invoke-WebRequest http://127.0.0.1:8002/ -UseBasicParsing
-                if ($response.StatusCode -eq 200 -and $response.Content -match 'CodeMap') { $ok = $true; break }
-              } catch { }
-            }
-            if (-not $ok) { Get-Content server.log, server.err; throw 'Server did not answer on port 8002' }
-            $css = Invoke-WebRequest http://127.0.0.1:8002/static/style.css -UseBasicParsing
-            if ($css.StatusCode -ne 200) { throw 'Static files are not served' }
-            "Server OK"
-          } finally {
-            Stop-Process -Id $process.Id -Force
-          }
-      - name: Pack portable archive
+          cp packaging/README-portable-unix.txt "dist/CodeMap/ЧИТАЙ-МЕНЯ.txt"
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            cp packaging/start-codemap.command dist/CodeMap/start-codemap.command
+            chmod +x dist/CodeMap/start-codemap.command
+          fi
+
+      - name: Self-check the built program
+        shell: bash
+        run: '"$EXE" --self-check'
+      - name: Smoke-test the web server
+        shell: bash
+        run: python packaging/smoke_test.py "$EXE"
+
+      - name: Remove files created by the checks
+        shell: bash
+        run: rm -rf dist/CodeMap/data dist/CodeMap/settings.env
+
+      - name: Pack archive (Windows)
+        if: runner.os == 'Windows'
         shell: pwsh
-        run: Compress-Archive -Path dist/CodeMap -DestinationPath CodeMap-portable-windows.zip
+        run: Compress-Archive -Path dist/CodeMap -DestinationPath "${{ matrix.archive }}"
+      - name: Pack archive (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: tar -czf "${{ matrix.archive }}" -C dist CodeMap
+      - name: Pack archive (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: ditto -c -k --keepParent dist/CodeMap "${{ matrix.archive }}"
+
       - uses: actions/upload-artifact@v4
         with:
-          name: CodeMap-portable-windows
-          path: CodeMap-portable-windows.zip
+          name: ${{ matrix.archive }}
+          path: ${{ matrix.archive }}
       - name: Attach to release
         if: startsWith(github.ref, 'refs/tags/')
-        shell: pwsh
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
         run: |
-          gh release create "${{ github.ref_name }}" CodeMap-portable-windows.zip --title "${{ github.ref_name }}" --notes "Портативная версия для Windows: распакуйте и запустите CodeMap.exe." 2>$null
-          if ($LASTEXITCODE -ne 0) { gh release upload "${{ github.ref_name }}" CodeMap-portable-windows.zip --clobber }
+          # Three jobs race to create the release: whoever loses just uploads its archive.
+          gh release create "$TAG" --repo "${{ github.repository }}" --title "$TAG" \
+            --notes "Портативные версии CodeMap для Windows, Linux и macOS: распакуйте архив и прочитайте ЧИТАЙ-МЕНЯ.txt." 2>/dev/null || true
+          gh release upload "$TAG" "${{ matrix.archive }}" --repo "${{ github.repository }}" --clobber
