@@ -6,11 +6,11 @@
   <meta name="color-scheme" content="light">
   <title>{% if snapshot %}{{ snapshot.repository }} — {% endif %}CodeMap</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}">
-  <script src="{{ url_for('static', path='import.js') }}" defer></script>
+  <link rel="stylesheet" href="{{ url_for('static', path='style.css').include_query_params(v=asset_revision) }}">
+  <script src="{{ url_for('static', path='import.js').include_query_params(v=asset_revision) }}" defer></script>
   {% if snapshot %}
-    <script src="{{ url_for('static', path='panel-resize.js') }}" defer></script>
-    <script src="{{ url_for('static', path='question.js') }}" defer></script>
+    <script src="{{ url_for('static', path='panel-resize.js').include_query_params(v=asset_revision) }}" defer></script>
+    <script src="{{ url_for('static', path='question.js').include_query_params(v=asset_revision) }}" defer></script>
   {% endif %}
 </head>
 <body>
@@ -191,7 +191,8 @@
           <p class="source-empty">В снимке нет файлов.</p>
         {% endif %}
       </div>
-      <section id="import-graph" class="graph-view" aria-labelledby="graph-title" data-url="{{ graph_url }}" tabindex="-1" hidden>
+      <section id="import-graph" class="graph-view" aria-labelledby="graph-title" data-url="{{ graph_url }}"
+               data-module-url="{{ url_for('static', path='import-graph.mjs').include_query_params(v=asset_revision) }}" tabindex="-1" hidden>
         <header class="pane-heading graph-heading">
           <h2 id="graph-title">Граф импортов</h2>
           <button class="command graph-close" type="button">К коду</button>
@@ -212,7 +213,8 @@
       <aside id="question-panel" class="question-panel" aria-label="Вопросы, карта и поиск"
              data-repository="{{ snapshot.repository }}" data-sha="{{ snapshot.sha }}"
              data-history-url="{{ history_url }}" data-map-url="{{ map_url }}"
-             data-search-url="{{ search_url }}" data-guide-url="{{ guide_url }}" hidden>
+             data-search-url="{{ search_url }}" data-guide-url="{{ guide_url }}"
+             data-renderer-url="{{ url_for('static', path='discovery.mjs').include_query_params(v=asset_revision) }}" hidden>
         <div class="panel-resize" role="separator" aria-label="Ширина панели «Карта и вопросы»"
              aria-orientation="vertical" aria-controls="question-panel" tabindex="0"></div>
         <header class="pane-heading question-heading">

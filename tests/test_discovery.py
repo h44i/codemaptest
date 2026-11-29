@@ -1,4 +1,5 @@
 import unittest
+from re import escape
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -45,3 +46,8 @@ class DiscoveryTest(unittest.TestCase):
         with patch("codemap.search.semantic_search", side_effect=search.EmbeddingUnavailable("Unavailable")):
             self.assertEqual(self.client.get("/search", params={**params, "mode": "semantic"}).status_code, 503)
             self.assertEqual(self.client.get("/search", params=params).status_code, 200)
+
+    def test_page_versions_browser_assets_together(self):
+        page = self.client.get("/").text
+        for name in ("style.css", "import.js", "panel-resize.js", "question.js", "discovery.mjs", "import-graph.mjs"):
+            self.assertRegex(page, rf'/static/{escape(name)}\?v=[a-f0-9]{{12}}"')

@@ -4,6 +4,7 @@ import sqlite3
 from collections.abc import Iterator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
+from hashlib import sha256
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -279,7 +280,11 @@ def create_app(database: Path = DEFAULT_DATABASE) -> FastAPI:
             await run_in_threadpool(jobs.close)
 
     app = FastAPI(title="CodeMap", lifespan=lifespan)
-    app.mount("/static", StaticFiles(directory=PACKAGE / "static"), name="static")
+    static_files = PACKAGE / "static"
+    asset_revision = sha256(b"".join(
+        asset.read_bytes() for asset in sorted(static_files.iterdir()) if asset.suffix in {".css", ".js", ".mjs"}
+    )).hexdigest()[:12]
+    app.mount("/static", StaticFiles(directory=static_files), name="static")
     templates = Jinja2Templates(directory=PACKAGE / "templates")
 
     def render(request: Request, *, url: str = "", message: str = "", status: int = 200):
@@ -315,6 +320,7 @@ def create_app(database: Path = DEFAULT_DATABASE) -> FastAPI:
             name="index.html",
             context={
                 "snapshot": snapshot,
+                "asset_revision": asset_revision,
                 "tree": build_tree(snapshot) if snapshot else None,
                 "selected_file": selected_file,
                 "source_text": source_text,

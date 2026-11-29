@@ -225,7 +225,7 @@ if (questionPanel) {
   }
 
   function loadPanelRenderer() {
-    return import('./discovery.mjs').catch(() => {
+    return import(questionPanel.dataset.rendererUrl).catch(() => {
       throw new Error('Не удалось загрузить правую панель. Обновите страницу.');
     });
   }
@@ -423,7 +423,7 @@ if (questionPanel) {
     graphStatus.textContent = 'Загружаем граф…';
     try {
       graphPayload ??= await Promise.all([
-        import('./import-graph.mjs'),
+        import(graphView.dataset.moduleUrl),
         requestJson(snapshotUrl(graphView.dataset.url), 'Не удалось загрузить граф импортов.'),
       ]);
       if (!graphView.clientWidth) {
