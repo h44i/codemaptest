@@ -18,6 +18,10 @@ def covers(chunk: storage.SearchChunk, target: storage.SourceRange) -> bool:
     return chunk.path == target.path and chunk.start_line <= target.start_line <= target.end_line <= chunk.end_line
 
 
+def p95_ms(latencies: list[float]) -> float | None:
+    return round(sorted(latencies)[math.ceil(0.95 * len(latencies)) - 1], 2) if latencies else None
+
+
 def evaluate(database: Path, name: str, sha: str, cases: list[dict], mode: search.SearchMode) -> dict:
     latencies = []
     recalls = {cutoff: [] for cutoff in CUTOFFS}
@@ -44,7 +48,8 @@ def evaluate(database: Path, name: str, sha: str, cases: list[dict], mode: searc
         "status": "ok",
         **{f"recall@{cutoff}": round(mean(recalls[cutoff]), 4) for cutoff in CUTOFFS},
         "mrr@8": round(mean(reciprocal_ranks), 4),
-        "p95_ms": round(sorted(latencies)[math.ceil(0.95 * len(latencies)) - 1], 2),
+        "p95_ms": p95_ms(latencies),
+        "warm_p95_ms": p95_ms(latencies[1:]),
         "first_query_ms": round(latencies[0], 2),
         "first_relevant_rank_by_case": first_ranks,
     }
