@@ -1,0 +1,80 @@
+name: Portable build (Windows)
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install dependencies
+        run: |
+          python -m pip install -r requirements-dev.txt pyinstaller
+      - name: Run tests
+        run: python -m unittest discover -s tests
+      - name: Build CodeMap.exe
+        run: pyinstaller codemap.spec --noconfirm --clean
+      - name: Bundle MinGit
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $assets = gh release view --repo git-for-windows/git --json assets --jq '.assets[].name'
+          $name = $assets | Where-Object { $_ -match '^MinGit-[0-9.]+-64-bit\.zip$' } | Select-Object -First 1
+          if (-not $name) { throw 'MinGit asset not found' }
+          gh release download --repo git-for-windows/git --pattern $name --dir mingit
+          Expand-Archive "mingit/$name" -DestinationPath dist/CodeMap/git
+          Copy-Item packaging/README-portable.txt "dist/CodeMap/ЧИТАЙ-МЕНЯ.txt"
+          "Bundled $name"
+      - name: Self-check the built executable
+        run: dist\CodeMap\CodeMap.exe --self-check
+      - name: Smoke-test the web server
+        shell: pwsh
+        run: |
+          $process = Start-Process dist\CodeMap\CodeMap.exe -ArgumentList '--no-browser' -PassThru `
+            -RedirectStandardOutput server.log -RedirectStandardError server.err
+          try {
+            $ok = $false
+            foreach ($attempt in 1..40) {
+              Start-Sleep -Milliseconds 500
+              try {
+                $response = Invoke-WebRequest http://127.0.0.1:8002/ -UseBasicParsing
+                if ($response.StatusCode -eq 200 -and $response.Content -match 'CodeMap') { $ok = $true; break }
+              } catch { }
+            }
+            if (-not $ok) { Get-Content server.log, server.err; throw 'Server did not answer on port 8002' }
+            $css = Invoke-WebRequest http://127.0.0.1:8002/static/style.css -UseBasicParsing
+            if ($css.StatusCode -ne 200) { throw 'Static files are not served' }
+            "Server OK"
+          } finally {
+            Stop-Process -Id $process.Id -Force
+          }
+      - name: Pack portable archive
+        shell: pwsh
+        run: Compress-Archive -Path dist/CodeMap -DestinationPath CodeMap-portable-windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CodeMap-portable-windows
+          path: CodeMap-portable-windows.zip
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" CodeMap-portable-windows.zip --title "${{ github.ref_name }}" --notes "Портативная версия для Windows: распакуйте и запустите CodeMap.exe." 2>$null
+          if ($LASTEXITCODE -ne 0) { gh release upload "${{ github.ref_name }}" CodeMap-portable-windows.zip --clobber }
