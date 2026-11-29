@@ -93,7 +93,9 @@ function ImportGraph({ active, snapshot, urls, openFile }) {
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [helpOpen, setHelpOpen] = useState(false);
   const graph = useRef(null);
+  const help = useRef(null);
   const navigation = useRef(openFile);
   navigation.current = openFile;
   const mounted = useRef(true);
@@ -115,6 +117,13 @@ function ImportGraph({ active, snapshot, urls, openFile }) {
   }, [active, attempt]);
 
   useEffect(() => {
+    if (!helpOpen) return;
+    const outside = (event) => { if (!help.current?.contains(event.target)) setHelpOpen(false); };
+    document.addEventListener('pointerdown', outside);
+    return () => document.removeEventListener('pointerdown', outside);
+  }, [helpOpen]);
+
+  useEffect(() => {
     if (!payload?.data.nodes.length) return;
     return payload.module.renderImportGraph(graph.current, payload.data, (url) => navigation.current(url));
   }, [payload]);
@@ -133,13 +142,23 @@ function ImportGraph({ active, snapshot, urls, openFile }) {
         <button className="command graph-zoom-in" type="button" aria-label="Увеличить"><Icon name="plus" /></button>
         <button className="command graph-fit" type="button">Уместить</button>
       </div>
+      <div className="graph-help" ref={help} onKeyDown={(event) => {
+        if (event.key === 'Escape' && helpOpen) { event.stopPropagation(); setHelpOpen(false); event.currentTarget.querySelector('button').focus(); }
+      }}>
+        <button className="command graph-help-button" type="button" aria-expanded={helpOpen} aria-controls="graph-help-panel"
+          onClick={() => setHelpOpen(!helpOpen)}><Icon name="help" /><span>Справка</span></button>
+        <div id="graph-help-panel" className="graph-help-panel" hidden={!helpOpen}>
+          <p>{payload?.data.edges.length ? 'Стрелки ведут к импортируемым файлам. Размер узла показывает его связанность по PageRank.' : 'В снимке нет внутренних импортов.'}</p>
+          <p>Нажмите на файл, чтобы увидеть, с чем он связан.</p>
+          <div className="graph-key-slot" />
+        </div>
+      </div>
     </form>
     <div className="graph-feedback">
       <p className="loading graph-status" role="status">{pending ? 'Загружаем граф…' : payload && !payload.data.nodes.length ? 'В снимке нет Python-файлов.' : ''}</p>
       {error && <><p className="error graph-error" role="alert">{error}</p>
         <button className="command graph-retry" type="button" onClick={() => { started.current = false; setAttempt(attempt + 1); }}>Повторить</button></>}
-      {payload?.data.nodes.length > 0 && <p className="hint graph-legend">{payload.data.edges.length ? 'Стрелки ведут к импортируемым файлам. Размер узла показывает его связанность по PageRank.' : 'В снимке нет внутренних импортов.'}</p>}
-      <p className="hint graph-selection-status" role="status" />
+      <p className="sr-only graph-selection-status" role="status" />
     </div>
     <div className="graph-frame" aria-hidden="true"><div className="graph-canvas" /></div>
   </div>;

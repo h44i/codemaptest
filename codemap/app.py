@@ -123,6 +123,10 @@ class ImportGraphResponse(BaseModel):
     insight_url: str = ""
 
 
+class ProviderChoice(BaseModel):
+    provider: Literal["cloud", "local", "auto"]
+
+
 class FileInsightResponse(BaseModel):
     available: bool
     reason: str = ""
@@ -166,13 +170,22 @@ def highlighted_lines(request: Request, snapshot: storage.Snapshot, line_count: 
 
 
 def verified_sources(
-    citations: list[qa.ModelCitation], by_id: dict[int, storage.SearchChunk],
+    citations: list[qa.ModelCitation], by_id: dict[int, storage.SearchChunk], *, repair: bool = False,
 ) -> list[storage.SourceRange]:
+    """Источник принимается, только если его строки лежат в выданном фрагменте.
+
+    repair=True сужает диапазон, который выходит за границы фрагмента на пару строк, до границ фрагмента.
+    Диапазон целиком вне фрагмента или неизвестный chunk_id по-прежнему отвергает весь ответ.
+    """
     sources = []
     for citation in citations:
         chunk = by_id.get(citation.chunk_id)
+        if chunk is None:
+            return []
         start, end = citation.start_line, citation.end_line
-        if chunk is None or not chunk.start_line <= start <= end <= chunk.end_line:
+        if repair and start <= end:
+            start, end = max(start, chunk.start_line), min(end, chunk.end_line)
+        if not chunk.start_line <= start <= end <= chunk.end_line:
             return []
         sources.append(storage.SourceRange(chunk.path, start, end))
     return list(dict.fromkeys(sources))
@@ -206,7 +219,7 @@ def snapshot_errors() -> Iterator[None]:
         raise HTTPException(409, "Снимок изменился. Обновите страницу.") from error
     except qa.ModelUnavailable as error:
         raise HTTPException(
-            503, error.reason or "Ollama недоступна. Проверьте, что сервер запущен и модель установлена.",
+            503, error.reason or "Модель недоступна. Проверьте её настройки или переключитесь на другую модель.",
         ) from error
     except qa.InvalidModelResponse as error:
         raise HTTPException(502, "Модель вернула ответ в неожиданном формате. Повторите запрос.") from error
@@ -216,24 +229,83 @@ def snapshot_errors() -> Iterator[None]:
 
 PLANNED_CHUNK_LIMIT = 10
 PLANNED_PATH_CHUNKS = 3
+DETAILED_CHUNK_LIMIT = 16
+DETAILED_PATH_CHUNKS = 4
+NEIGHBOR_FILES = 5
+NEIGHBOR_CHUNKS = 2
+HISTORY_TURNS = 3
+HISTORY_ANSWER_LIMIT = 400
+SHORT_QUESTION_WORDS = 4
+LINK_LIMIT = 14
 
 
-def planned_chunks(database: Path, question: QuestionRequest, found: list[storage.SearchChunk]) -> list[storage.SearchChunk]:
-    """Дополняет обычный поиск файлами и словами, которые выбрала модель по списку файлов проекта."""
+def recent_dialogue(database: Path, question: QuestionRequest) -> list[dict]:
+    """Последние пары «вопрос — ответ» этого снимка: нужны, чтобы понять «а дальше»."""
+    entries = storage.question_history(database, question.repository, question.sha)
+    turns = [entry for entry in entries if entry.answer][-HISTORY_TURNS:]
+    return [{"question": entry.question, "answer": entry.answer[:HISTORY_ANSWER_LIMIT]} for entry in turns]
+
+
+def search_text(question: str, dialogue: list[dict]) -> str:
+    """Короткий вопрос без существительных ищется вместе с предыдущим вопросом."""
+    if dialogue and len(question.split()) <= SHORT_QUESTION_WORDS:
+        return f"{dialogue[-1]['question']} {question}"
+    return question
+
+
+def planned_chunks(database, question, found, dialogue=None):
+    detailed = qa.detailed_answers()
+    limit = DETAILED_CHUNK_LIMIT if detailed else PLANNED_CHUNK_LIMIT
+    per_path = DETAILED_PATH_CHUNKS if detailed else PLANNED_PATH_CHUNKS
     paths = storage.snapshot_paths(database, question.repository, question.sha)
+    previous = dialogue[-1]["question"] if dialogue else None
     try:
-        plan = qa.plan_search(question.question, paths)
+        plan = qa.plan_search(question.question, paths, previous) if previous else qa.plan_search(question.question, paths)
     except (qa.ModelUnavailable, qa.InvalidModelResponse):
-        return found  # планирование необязательно: ошибка ключа или сети всё равно проявится при ответе
+        return found
     known = set(paths)
     chosen = [path for path in dict.fromkeys(plan.paths) if path in known]
-    by_path = storage.chunks_for_paths(database, question.repository, question.sha, chosen, PLANNED_PATH_CHUNKS)
+    by_path = storage.chunks_for_paths(database, question.repository, question.sha, chosen, per_path)
     words = qa.search_query(" ".join(plan.keywords))
     by_words = (
         storage.search_snapshot(database, question.repository, question.sha, words, limit=4, include_bases=False)
         if words else []
     )
-    return list(dict.fromkeys([*found[:3], *by_path, *by_words, *found[3:]]))[:PLANNED_CHUNK_LIMIT]
+    neighbors = neighbor_chunks(database, question, chosen) if detailed else []
+    return list(dict.fromkeys([*found[:3], *by_path, *neighbors, *by_words, *found[3:]]))[:limit]
+
+
+def neighbor_chunks(database, question, chosen):
+    """Фрагменты файлов, которые выбранные файлы импортируют (на два шага вглубь): по ним видно, как работа передаётся дальше."""
+    if not chosen:
+        return []
+    files = storage.snapshot_python_files(database, question.repository, question.sha)
+    edges = dependencies.import_edges(files)
+    targets = []
+    frontier = chosen[:2]
+    for _ in range(2):
+        following = []
+        for path in frontier:
+            for edge in sorted((edge for edge in edges if edge.source == path), key=lambda edge: edge.lines[0]):
+                if edge.target not in chosen and edge.target not in targets:
+                    targets.append(edge.target)
+                    following.append(edge.target)
+        frontier = following
+    return storage.chunks_for_paths(
+        database, question.repository, question.sha, targets[:NEIGHBOR_FILES], NEIGHBOR_CHUNKS,
+    )
+
+
+def import_links(database, question, chunks):
+    """Связи между файлами найденных фрагментов: помогают модели расставить порядок шагов."""
+    present = {chunk.path for chunk in chunks}
+    files = storage.snapshot_python_files(database, question.repository, question.sha)
+    links = []
+    for edge in dependencies.import_edges(files):
+        if edge.source in present and edge.target in present:
+            calls = [f"{use.owner} → {use.name} (стр. {use.line})" for use in edge.uses[:4]]
+            links.append({"from": edge.source, "to": edge.target, "names": edge.names[:6], "calls": calls})
+    return links[:LINK_LIMIT]
 
 
 def question_steps(request: Request, question: QuestionRequest, database: Path) -> Iterator[str | QuestionResponse]:
@@ -241,17 +313,24 @@ def question_steps(request: Request, question: QuestionRequest, database: Path) 
     sources = []
     with snapshot_errors():
         yield "searching"
+        detailed = qa.detailed_answers()
+        dialogue = recent_dialogue(database, question) if detailed else []
         chunks = search.retrieve(
-            database, question.repository, question.sha, question.question, mode=question.retrieval_mode,
+            database, question.repository, question.sha, search_text(question.question, dialogue),
+            mode=question.retrieval_mode,
         ).hits
         if qa.planning_enabled():
-            chunks = planned_chunks(database, question, chunks)
+            chunks = planned_chunks(database, question, chunks, dialogue)
         if chunks:
             yield "generating"
-            result = qa.ask_ollama(question.question, chunks)
+            if detailed:
+                links = import_links(database, question, chunks)
+                result = qa.ask_ollama(question.question, chunks, history=dialogue, links=links)
+            else:
+                result = qa.ask_ollama(question.question, chunks)
             yield "verifying"
             if result is not None and result.answer and result.answer.strip():
-                sources = verified_sources(result.citations, {chunk.id: chunk for chunk in chunks})
+                sources = verified_sources(result.citations, {chunk.id: chunk for chunk in chunks}, repair=detailed)
                 if sources:
                     answer = qa.answer_text(result.answer, result.citations)
         storage.save_question(database, question.repository, question.sha, question.question, answer, sources)
@@ -317,6 +396,7 @@ def create_app(database: Path = DEFAULT_DATABASE) -> FastAPI:
     @asynccontextmanager
     async def lifespan(application: FastAPI):
         await run_in_threadpool(storage.initialize, database)
+        qa.choose_provider(await run_in_threadpool(storage.app_setting, database, "llm_provider"))
         jobs = application.state.import_jobs = import_jobs.ImportJobs(database)
         try:
             yield
@@ -379,6 +459,7 @@ def create_app(database: Path = DEFAULT_DATABASE) -> FastAPI:
                 "ask": str(request.url_for("stream_question")), "history": str(request.url_for("get_question_history")),
                 "map": str(request.url_for("get_repository_map")), "guide": str(request.url_for("get_guide")),
                 "search": str(request.url_for("search_snapshot")), "graph": str(request.url_for("get_import_graph")),
+                "llm": str(request.url_for("get_llm_status")),
                 "graphModule": str(request.url_for("static", path="import-graph.mjs").include_query_params(v=asset_revision)),
             },
         }
@@ -534,17 +615,29 @@ def create_app(database: Path = DEFAULT_DATABASE) -> FastAPI:
             )),
         )
 
+    @app.get("/llm")
+    def get_llm_status(response: Response) -> dict:
+        response.headers["Cache-Control"] = "no-store"
+        return qa.provider_status()
+
+    @app.put("/llm")
+    def set_llm_provider(choice: ProviderChoice, response: Response) -> dict:
+        response.headers["Cache-Control"] = "no-store"
+        qa.choose_provider(choice.provider)
+        try:
+            storage.save_app_setting(database, "llm_provider", choice.provider)
+        except sqlite3.Error:
+            pass  # the choice still applies until the program is restarted
+        return qa.provider_status()
+
     @app.get("/map/file-insight", response_model=FileInsightResponse)
     def get_file_insight(
         response: Response, snapshot: Annotated[SnapshotIdentity, Query()],
         path: Annotated[str, Query(min_length=1, max_length=300)],
     ) -> FileInsightResponse:
         response.headers["Cache-Control"] = "no-store"
-        if not qa.planning_enabled():
-            return FileInsightResponse(
-                available=False,
-                reason="Описание от ИИ появится, когда задан ключ DeepSeek (переменная CODEMAP_LLM_API_KEY или settings.env).",
-            )
+        if problem := qa.provider_problem():
+            return FileInsightResponse(available=False, reason=f"Описание от ИИ недоступно. {problem}")
         with snapshot_errors():
             saved = storage.saved_insight(database, snapshot.repository, snapshot.sha, path)
             if saved is not None:

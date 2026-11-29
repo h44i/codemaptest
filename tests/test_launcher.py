@@ -178,7 +178,7 @@ class PortableMessageTests(unittest.TestCase):
     def test_missing_key_in_portable_mode_explains_where_to_put_it(self):
         from codemap import qa
 
-        with patch.dict(os.environ, {"CODEMAP_LLM_API_KEY": "", "CODEMAP_PORTABLE": "1"}):
+        with patch.dict(os.environ, {"CODEMAP_LLM_API_KEY": "", "CODEMAP_LLM_PROVIDER": "cloud", "CODEMAP_PORTABLE": "1"}):
             with self.assertRaises(qa.ModelUnavailable) as caught:
                 qa.request_model(qa.ModelAnswer, "s", {}, context_length=1, output_length=1, example={})
         self.assertIn("settings.env", caught.exception.reason)

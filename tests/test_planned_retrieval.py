@@ -102,7 +102,7 @@ class PlannedRetrievalTest(unittest.TestCase):
 
     def test_without_planning_the_same_question_finds_nothing(self):
         self.use_model()
-        with patch.dict(os.environ, {"CODEMAP_LLM_API_KEY": ""}):
+        with patch.dict(os.environ, {"CODEMAP_PLANNING": "0"}):
             response = self.ask()
         self.assertIsNone(response.json()["answer"])
         self.transport.assert_not_called()

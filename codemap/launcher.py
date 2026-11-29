@@ -23,6 +23,10 @@ SETTINGS_TEMPLATE = f"""# Настройки CodeMap. Файл можно пра
 # Необязательно: другая модель или другой провайдер с OpenAI-совместимым API.
 # CODEMAP_LLM_BASE_URL=https://api.deepseek.com
 # CODEMAP_LLM_MODEL=deepseek-flash
+# Какая модель отвечает: cloud (DeepSeek по ключу) или local (Ollama на этом компьютере).
+# Переключать можно и в программе, кнопкой «Модель» вверху; здесь задаётся значение по умолчанию.
+# CODEMAP_LLM_PROVIDER=cloud
+# CODEMAP_OLLAMA_MODEL=qwen3:4b
 """
 
 

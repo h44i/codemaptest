@@ -149,6 +149,10 @@ def initialize(database: Path) -> None:
                 insight TEXT NOT NULL,
                 PRIMARY KEY (repository, sha, path)
             );
+            CREATE TABLE IF NOT EXISTS app_setting (
+                name TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS repository_map (
                 repository TEXT NOT NULL,
                 sha TEXT NOT NULL,
@@ -382,6 +386,21 @@ def snapshot_python_files(database: Path, repository: str, sha: str) -> list[Sou
             WHERE snapshot_id = 1 AND lower(path) GLOB '*.py'
             ORDER BY path
             """)]
+
+
+def app_setting(database: Path, name: str) -> str | None:
+    with closing(connect(database)) as connection, connection:
+        row = connection.execute("SELECT value FROM app_setting WHERE name = ?", (name,)).fetchone()
+        return row[0] if row else None
+
+
+def save_app_setting(database: Path, name: str, value: str) -> None:
+    with closing(connect(database)) as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
+        connection.execute(
+            "INSERT INTO app_setting(name, value) VALUES (?, ?) "
+            "ON CONFLICT(name) DO UPDATE SET value = excluded.value", (name, value),
+        )
 
 
 def saved_insight(database: Path, repository: str, sha: str, path: str) -> str | None:

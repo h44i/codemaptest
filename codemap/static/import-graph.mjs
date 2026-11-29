@@ -262,12 +262,12 @@ function createDetails(nodes, edges, roleOf, insightUrl, onSelect, onOpen, onClo
 }
 
 function createKey(roles) {
-  const key = element('div', 'graph-key');
-  key.append(element('span', 'graph-key-hint', 'Нажмите на файл, чтобы увидеть, с чем он связан.'));
+  const key = element('ul', 'graph-key');
   for (const role of roles) {
-    const item = element('span', 'graph-key-item');
-    item.title = ROLES[role].hint;
-    item.append(element('i', `graph-swatch role-${role}`), ROLES[role].title);
+    const item = element('li', 'graph-key-item');
+    const name = element('span', 'graph-key-name');
+    name.append(element('i', `graph-swatch role-${role}`), ROLES[role].title);
+    item.append(name, element('span', 'graph-key-hint', ROLES[role].hint));
     key.append(item);
   }
   return key;
@@ -336,7 +336,7 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl 
     },
   });
   const key = createKey(Object.keys(ROLES).filter((role) => [...roles.values()].includes(role)));
-  view.querySelector('.graph-feedback')?.append(key);
+  view.querySelector('.graph-key-slot')?.replaceChildren(key);
   const weight = ({ path, rank }) => rank ?? importers.get(path).size;
   const weights = nodes.map(weight);
   const minWeight = Math.min(...weights);

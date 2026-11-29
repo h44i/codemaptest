@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { requestJson, withQuery } from './api.js';
 import { Icon } from './icons.jsx';
 import { ThemeToggle } from './theme.jsx';
+import { ModelSwitch } from './model-switch.jsx';
 
 const stages = {
   queued: 'Ожидаем начала импорта…', cloning: 'Получаем снимок репозитория…',
@@ -149,6 +150,7 @@ export function Header({ view, openSnapshot, onCatalog, panelOpen, openPanel, pa
     <header className="panel-heading">
       <h1 id="empty-title">{view.catalog.length ? 'Выберите снимок' : 'Снимков пока нет'}</h1>
       <span className="brand">CodeMap</span>
+      <ModelSwitch url={view.urls?.llm} />
       <ThemeToggle />
     </header>
     {catalog}
@@ -174,6 +176,7 @@ export function Header({ view, openSnapshot, onCatalog, panelOpen, openPanel, pa
       </details>
       <button className="command question-trigger" ref={panelTrigger} type="button" aria-controls="question-panel"
         aria-expanded={panelOpen} onClick={openPanel}><Icon name="panel" /><span>Карта и вопросы</span></button>
+      <ModelSwitch url={view.urls?.llm} />
       <ThemeToggle />
     </header>
   </section>;

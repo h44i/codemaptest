@@ -80,7 +80,7 @@ class FileInsightTest(unittest.TestCase):
         self.transport.assert_not_called()
 
     def test_without_a_key_nothing_is_sent_and_the_reason_is_explained(self):
-        with patch.dict(os.environ, {"CODEMAP_LLM_API_KEY": ""}):
+        with patch.dict(os.environ, {"CODEMAP_LLM_API_KEY": "", "CODEMAP_LLM_PROVIDER": "cloud"}):
             data = self.get().json()
         self.assertFalse(data["available"])
         self.assertIn("ключ", data["reason"])
