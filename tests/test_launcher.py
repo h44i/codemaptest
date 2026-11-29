@@ -83,6 +83,24 @@ class KeyPromptTests(unittest.TestCase):
         self.assertFalse(self.path.exists())
         self.assertNotIn(launcher.KEY_NAME, os.environ)
 
+    def test_closed_input_skips_instead_of_crashing(self):
+        # Windows reports stdin=NUL as a terminal; input() then hits EOF.
+        for error in (EOFError, KeyboardInterrupt):
+            with self.subTest(error=error.__name__), patch("builtins.input", side_effect=error):
+                self.assertFalse(launcher.prompt_for_key(self.path))
+        self.assertFalse(self.path.exists())
+
+    def test_interactive_is_false_when_stdin_is_unusable(self):
+        with patch.object(launcher.sys, "stdin", None):
+            self.assertFalse(launcher.interactive())
+
+        class Broken:
+            def isatty(self):
+                raise ValueError("I/O operation on closed file")
+
+        with patch.object(launcher.sys, "stdin", Broken()):
+            self.assertFalse(launcher.interactive())
+
     def test_unverifiable_key_is_still_saved(self):
         with patch("builtins.input", return_value="sk-offline-key-123456"), patch.object(
             launcher, "check_key", return_value=None,

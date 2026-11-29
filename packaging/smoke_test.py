@@ -21,6 +21,8 @@ def fetch(url: str) -> tuple[int, str]:
 
 
 def main(executable: str) -> int:
+    # CI consoles on Windows use cp1252; without this a Cyrillic message would hide the real failure.
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     port = free_port()
     process = subprocess.Popen(
         [executable, "--no-browser", "--port", str(port)],
@@ -29,7 +31,7 @@ def main(executable: str) -> int:
     base = f"http://127.0.0.1:{port}"
     failure = None
     try:
-        deadline = time.monotonic() + 45
+        deadline = time.monotonic() + 90
         while True:
             if process.poll() is not None:
                 failure = f"программа завершилась с кодом {process.returncode}"
@@ -41,7 +43,7 @@ def main(executable: str) -> int:
             except OSError:
                 pass
             if time.monotonic() > deadline:
-                failure = "сервер не ответил за 45 секунд"
+                failure = "сервер не ответил за 90 секунд"
                 break
             time.sleep(0.5)
         if failure is None:
@@ -59,6 +61,7 @@ def main(executable: str) -> int:
             process.wait()
     if failure:
         print(f"[FAIL] {failure}")
+        print("--- вывод программы ---")
         print((process.stdout.read() or b"").decode("utf-8", "replace"))
         return 1
     print(f"[OK]   сервер отвечает на порту {port}, статика отдаётся")

@@ -83,6 +83,14 @@ def check_key(key: str, base_url: str) -> bool | None:
         return None
 
 
+def interactive() -> bool:
+    """Есть ли живой терминал. На Windows NUL (stdin=DEVNULL) тоже выглядит как терминал, поэтому ввод ещё и защищён."""
+    try:
+        return bool(sys.stdin) and sys.stdin.isatty()
+    except (ValueError, OSError):
+        return False
+
+
 def prompt_for_key(path: Path) -> bool:
     """Просит ключ у пользователя и сохраняет его. False — пользователь пропустил ввод."""
     base_url = os.environ.get("CODEMAP_LLM_BASE_URL", "").strip() or "https://api.deepseek.com"
@@ -90,7 +98,11 @@ def prompt_for_key(path: Path) -> bool:
     print(f"Получить его можно здесь: {KEY_PAGE}")
     print("Ввод ключа можно пропустить (Enter): импорт, поиск по словам и граф импортов работают и без него.")
     for _ in range(3):
-        key = input("\nВставьте ключ API и нажмите Enter: ").strip().strip("\"'")
+        try:
+            key = input("\nВставьте ключ API и нажмите Enter: ").strip().strip("\"'")
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return False
         if not key:
             return False
         verdict = check_key(key, base_url)
@@ -229,7 +241,7 @@ def main(argv: list[str] | None = None) -> int:
     if not settings.is_file():
         settings.write_text(SETTINGS_TEMPLATE, encoding="utf-8")
     load_settings(settings)
-    if (arguments.set_key or not os.environ.get(KEY_NAME)) and sys.stdin and sys.stdin.isatty():
+    if (arguments.set_key or not os.environ.get(KEY_NAME)) and interactive():
         prompt_for_key(settings)
     if not os.environ.get(KEY_NAME):
         print(f"\nКлюч API не задан: вопросы и ИИ-карта будут недоступны. Добавьте его в {settings} и перезапустите.")
