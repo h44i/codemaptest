@@ -149,7 +149,7 @@ function ImportGraph({ active, snapshot, urls, openFile }) {
           onClick={() => setHelpOpen(!helpOpen)}><Icon name="help" /><span>Справка</span></button>
         <div id="graph-help-panel" className="graph-help-panel" hidden={!helpOpen}>
           <p>{payload?.data.edges.length ? 'Стрелки ведут к импортируемым файлам. Размер узла показывает его связанность по PageRank.' : 'В снимке нет внутренних импортов.'}</p>
-          <p>Нажмите на файл, чтобы увидеть, с чем он связан.</p>
+          <p>Нажмите на файл, чтобы увидеть, с чем он связан. Нажмите на стрелку — покажем код, которым два файла соединены.</p>
           <div className="graph-key-slot" />
         </div>
       </div>

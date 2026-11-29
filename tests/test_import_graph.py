@@ -112,3 +112,40 @@ class ImportDetailsTest(unittest.TestCase):
 
     def test_broken_file_has_no_symbols(self):
         self.assertEqual(dependencies.top_level_symbols(repository.SourceFile("bad.py", "def (:\n")), [])
+
+
+class EdgeCodeTest(unittest.TestCase):
+    def test_edge_code_returns_both_files_and_definitions_of_imported_names(self):
+        database = Path(self.enterContext(TemporaryDirectory())) / "edge.sqlite3"
+        client = self.enterContext(TestClient(create_app(database)))
+        snapshot = {"repository": "fixture/edge", "sha": "3" * 40}
+        files = [
+            repository.SourceFile("readers.py", 'import csv\n\n\n@cache\ndef read_records(path):\n    """Read."""\n    return csv.reader(path)\n\n\nclass Other:\n    pass\n'),
+            repository.SourceFile("cli.py", "from readers import read_records, Other\n\n\ndef main():\n    return read_records('x')\n"),
+        ]
+        storage.save_snapshot(database, **snapshot, files=files)
+        graph = client.get("/map/import-graph", params=snapshot).json()
+        self.assertIn("/map/edge-code", graph["edge_code_url"])
+
+        result = client.get(graph["edge_code_url"] + "&source=cli.py&target=readers.py")
+        self.assertEqual(result.status_code, 200)
+        data = result.json()
+        self.assertEqual(data["edge"]["lines"], [1])
+        self.assertEqual(data["source_lines"][0], "from readers import read_records, Other")
+        self.assertEqual(data["target_lines"][4], "def read_records(path):")
+        self.assertEqual(data["definitions"], [
+            {"name": "read_records", "kind": "function", "start": 4, "end": 7},
+            {"name": "Other", "kind": "class", "start": 10, "end": 11},
+        ])
+        self.assertFalse(data["truncated"])
+
+        missing = client.get(graph["edge_code_url"] + "&source=readers.py&target=cli.py")
+        self.assertEqual(missing.status_code, 404)
+        self.assertEqual(client.get("/map/edge-code", params={**snapshot, "source": "cli.py", "target": "readers.py"}).status_code, 200)
+        self.assertEqual(client.get("/map/edge-code", params={**snapshot, "sha": "4" * 40, "source": "cli.py", "target": "readers.py"}).status_code, 409)
+
+    def test_long_files_are_cut(self):
+        long = repository.SourceFile("big.py", "x = 1\n" * (dependencies.MAX_CODE_LINES + 5))
+        code = dependencies.edge_code(long, repository.SourceFile("t.py", ""), [])
+        self.assertEqual(len(code.source_lines), dependencies.MAX_CODE_LINES)
+        self.assertTrue(code.truncated)

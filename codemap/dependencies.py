@@ -3,6 +3,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
+from codemap.chunking import physical_lines
 from codemap.repository import SourceFile
 
 
@@ -35,7 +36,25 @@ class Symbol:
     doc: str = ""
 
 
+@dataclass(frozen=True)
+class Definition:
+    name: str
+    kind: str
+    start: int
+    end: int
+
+
+@dataclass(frozen=True)
+class EdgeCode:
+    source_lines: list[str]
+    target_lines: list[str]
+    definitions: list[Definition]
+    truncated: bool
+
+
 MODULE_OWNER = "<модуль>"
+MAX_CODE_LINES = 800
+MAX_LINE_LENGTH = 400
 MAX_USES_PER_EDGE = 30
 MAX_SYMBOLS_PER_FILE = 60
 
@@ -52,6 +71,29 @@ def top_level_symbols(file: SourceFile) -> list[Symbol]:
             doc = (ast.get_docstring(node) or "").strip().split("\n")[0][:120]
             symbols.append(Symbol(node.name, kind, node.lineno, doc))
     return symbols[:MAX_SYMBOLS_PER_FILE]
+
+
+def clipped_lines(file: SourceFile) -> tuple[list[str], bool]:
+    lines = [line[:MAX_LINE_LENGTH] for line in physical_lines(file.text)]
+    return lines[:MAX_CODE_LINES], len(lines) > MAX_CODE_LINES
+
+
+def edge_code(source: SourceFile, target: SourceFile, names: list[str]) -> EdgeCode:
+    """Code of both files joined by an import, with the definitions of the imported names."""
+    try:
+        tree = ast.parse(target.text)
+    except (SyntaxError, RecursionError):
+        tree = ast.Module(body=[], type_ignores=[])
+    wanted = set(names)
+    definitions = []
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.name in wanted:
+            kind = "class" if isinstance(node, ast.ClassDef) else "function"
+            first = min([node.lineno, *(item.lineno for item in node.decorator_list)])
+            definitions.append(Definition(node.name, kind, first, node.end_lineno or node.lineno))
+    source_lines, source_cut = clipped_lines(source)
+    target_lines, target_cut = clipped_lines(target)
+    return EdgeCode(source_lines, target_lines, definitions, source_cut or target_cut)
 
 
 def collect_uses(tree: ast.Module, bindings: dict[str, tuple[str, str | None]]) -> dict[str, list[Use]]:

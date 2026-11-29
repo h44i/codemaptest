@@ -123,6 +123,15 @@ class ImportGraphResponse(BaseModel):
     nodes: list[ImportNode]
     edges: list[dependencies.ImportEdge]
     insight_url: str = ""
+    edge_code_url: str = ""
+
+
+class EdgeCodeResponse(BaseModel):
+    edge: dependencies.ImportEdge
+    source_lines: list[str]
+    target_lines: list[str]
+    definitions: list[dependencies.Definition]
+    truncated: bool
 
 
 class ProviderChoice(BaseModel):
@@ -638,6 +647,28 @@ def create_app(database: Path = DEFAULT_DATABASE) -> FastAPI:
             insight_url=str(request.url_for("get_file_insight").include_query_params(
                 repository=snapshot.repository, sha=snapshot.sha,
             )),
+            edge_code_url=str(request.url_for("get_edge_code").include_query_params(
+                repository=snapshot.repository, sha=snapshot.sha,
+            )),
+        )
+
+    @app.get("/map/edge-code", response_model=EdgeCodeResponse)
+    def get_edge_code(
+        response: Response, snapshot: Annotated[SnapshotIdentity, Query()],
+        source: Annotated[str, Query(min_length=1, max_length=300)],
+        target: Annotated[str, Query(min_length=1, max_length=300)],
+    ) -> EdgeCodeResponse:
+        response.headers["Cache-Control"] = "no-store"
+        with snapshot_errors():
+            files = storage.snapshot_python_files(database, snapshot.repository, snapshot.sha)
+        by_path = {file.path: file for file in files}
+        edge = next((item for item in dependencies.import_edges(files) if (item.source, item.target) == (source, target)), None)
+        if edge is None:
+            raise HTTPException(404, "Такой связи между файлами нет.")
+        code = dependencies.edge_code(by_path[source], by_path[target], edge.names)
+        return EdgeCodeResponse(
+            edge=edge, source_lines=code.source_lines, target_lines=code.target_lines,
+            definitions=code.definitions, truncated=code.truncated,
         )
 
     @app.get("/llm")

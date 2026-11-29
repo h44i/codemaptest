@@ -1,6 +1,7 @@
 import cytoscape from './vendor/cytoscape.esm.min.mjs';
 import { dependencyLayers, loadOrder, fileRole, plural, ROLES } from './dependency-layers.mjs';
 import { mountSplitter } from './splitter.mjs';
+import { createEdgeView } from './edge-code.mjs';
 
 function graphStyle(canvas) {
   const colors = getComputedStyle(canvas);
@@ -31,7 +32,19 @@ function graphStyle(canvas) {
     { selector: 'edge.is-muted', style: { opacity: token('--graph-muted-edge-opacity', .17) } },
     {
       selector: 'edge.is-related',
-      style: { width: 2.5, 'line-color': token('--accent'), 'z-index': 1 },
+      style: {
+        width: 2.5, 'line-color': token('--accent'), 'z-index': 1,
+        label: 'data(label)', 'font-size': 10, 'font-family': token('--mono').split(',')[0].replaceAll("'", ''), color: token('--selected-ink'),
+        'text-background-color': token('--surface', '#fff'), 'text-background-opacity': .92, 'text-background-padding': 2,
+        'text-background-shape': 'roundrectangle', 'text-wrap': 'ellipsis', 'text-max-width': 150, 'min-zoomed-font-size': 7,
+      },
+    },
+    {
+      selector: 'edge.is-picked',
+      style: {
+        width: 4, 'line-color': token('--accent'), 'target-arrow-color': token('--accent'), 'z-index': 3, 'arrow-scale': 1.3,
+        'underlay-color': token('--accent'), 'underlay-opacity': .18, 'underlay-padding': 6,
+      },
     },
     {
       selector: 'node.is-focused',
@@ -53,10 +66,16 @@ function element(tag, className, text) {
   return node;
 }
 
+function edgeLabel(names) {
+  if (!names.length) return '';
+  const shown = names.slice(0, 2).join(', ');
+  return names.length > 2 ? `${shown} +${names.length - 2}` : shown;
+}
+
 const lineText = (lines) => (lines.length === 1 ? `стр. ${lines[0]}` : `стр. ${lines.join(', ')}`);
 
 // Panel with a plain-language description of the selected file and its links.
-function createDetails(nodes, edges, roleOf, insightUrl, onSelect, onOpen, onClose) {
+function createDetails(nodes, edges, roleOf, insightUrl, edgeCodeUrl, onSelect, onOpen, onClose, openPath) {
   const dock = element('div', 'graph-dock');
   dock.hidden = true;
   const resizer = element('div', 'graph-dock-resize');
@@ -67,6 +86,7 @@ function createDetails(nodes, edges, roleOf, insightUrl, onSelect, onOpen, onClo
   let collapsed = false;
   let request;
   let renderId = 0;
+  let edgeView = null;
   const symbols = new Map(nodes.map(({ path, symbols: list }) => [path, list ?? []]));
   const outgoing = new Map(nodes.map(({ path }) => [path, []]));
   const incoming = new Map(nodes.map(({ path }) => [path, []]));
@@ -182,10 +202,34 @@ function createDetails(nodes, edges, roleOf, insightUrl, onSelect, onOpen, onClo
     return block;
   }
 
+  function leaveEdge() {
+    edgeView?.destroy();
+    edgeView = null;
+    dock.classList.remove('is-expanded');
+  }
+
+  function renderEdge(edge) {
+    panel.replaceChildren();
+    renderId += 1;
+    request?.abort();
+    leaveEdge();
+    dock.hidden = false;
+    panel.hidden = collapsed;
+    if (collapsed) return;
+    edgeView = createEdgeView(edge, {
+      edgeCodeUrl, onSelect, openPath,
+      onClose: () => onClose(),
+      setExpanded: (value) => dock.classList.toggle('is-expanded', value),
+    });
+    panel.append(edgeView.element);
+    panel.scrollTop = 0;
+  }
+
   function render(path) {
     panel.replaceChildren();
     renderId += 1;
     request?.abort();
+    leaveEdge();
     if (!path) { dock.hidden = true; return; }
     dock.hidden = false;
     panel.hidden = collapsed;
@@ -258,7 +302,7 @@ function createDetails(nodes, edges, roleOf, insightUrl, onSelect, onOpen, onClo
     panel.scrollTop = 0;
   }
 
-  return { panel: dock, resizer, render, setCollapsed: (value) => { collapsed = value; } };
+  return { panel: dock, resizer, render, renderEdge, setCollapsed: (value) => { collapsed = value; } };
 }
 
 function createKey(roles) {
@@ -273,7 +317,7 @@ function createKey(roles) {
   return key;
 }
 
-export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl }, openFile) {
+export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl, edge_code_url: edgeCodeUrl = '' }, openFile) {
   const canvas = view.querySelector('.graph-canvas');
   const controls = view.querySelector('.graph-controls');
   const picker = controls.elements.file;
@@ -305,9 +349,11 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl 
   const roles = new Map(paths.map((path) => [path, fileRole(path, importers.get(path).size, importCount.get(path).size)]));
   const roleOf = (path) => roles.get(path);
   let selectedPath = '';
+  let selectedEdge = null;
   const details = createDetails(
-    nodes, edges, roleOf, insightUrl, (path) => selectPath(path),
+    nodes, edges, roleOf, insightUrl, edgeCodeUrl, (path) => selectPath(path),
     () => { if (selectedPath) openFile(graph.getElementById(selectedPath).data('url')); }, () => selectPath(''),
+    (path) => openFile(graph.getElementById(path).data('url')),
   );
   view.append(details.panel);
   const splitter = mountSplitter(details.resizer, {
@@ -320,7 +366,8 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl 
     apply: (size) => (size === null ? view.style.removeProperty('--details-height') : view.style.setProperty('--details-height', `${size}px`)),
     onChange: (folded) => {
       details.setCollapsed(folded);
-      if (selectedPath) details.render(selectedPath);
+      if (selectedEdge) details.renderEdge(selectedEdge);
+      else if (selectedPath) details.render(selectedPath);
     },
     // The graph keeps its drawing size while the frame changes, otherwise it is cleared on every frame.
     onDragStart: () => {
@@ -357,7 +404,7 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl 
           position: layerPositions?.get(path) ?? { x: (index % columns) * 210, y: Math.floor(index / columns) * 180 },
         };
       }),
-      edges: edges.map(({ source, target }, index) => ({ data: { id: `import-${index}`, source, target } })),
+      edges: edges.map(({ source, target, names }, index) => ({ data: { id: `import-${index}`, source, target, index, label: edgeLabel(names) } })),
     },
     layout: layersFirst ? { name: 'preset', fit: false } : coseLayout,
     minZoom: .005,
@@ -401,7 +448,42 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl 
     picker.disabled = !matches.size;
   }
 
+  function selectEdge(edge) {
+    selectedEdge = edge;
+    selectedPath = '';
+    picker.value = '';
+    open.disabled = true;
+    const element = graph.edges().filter((item) => item.data('index') === edges.indexOf(edge));
+    const involved = element.union(element.connectedNodes());
+    graph.batch(() => {
+      graph.elements().removeClass('is-focused is-related is-muted is-filtered is-picked');
+      graph.elements().not(involved).addClass('is-muted');
+      element.addClass('is-picked');
+    });
+    details.renderEdge(edge);
+    status.textContent = `Связь: ${edge.source} → ${edge.target}`;
+  }
+
+  // Finds an arrow close to the point of a click, because thin lines are hard to hit exactly.
+  function edgeNear(position) {
+    let best = null;
+    let bestDistance = 8;
+    graph.edges().forEach((candidate) => {
+      if (candidate.hasClass('is-filtered') || candidate.source().hasClass('is-filtered') || candidate.target().hasClass('is-filtered')) return;
+      const a = candidate.renderedSourceEndpoint();
+      const b = candidate.renderedTargetEndpoint();
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const length = dx * dx + dy * dy;
+      const t = length ? Math.max(0, Math.min(1, ((position.x - a.x) * dx + (position.y - a.y) * dy) / length)) : 0;
+      const distance = Math.hypot(position.x - (a.x + t * dx), position.y - (a.y + t * dy));
+      if (distance < bestDistance) { best = candidate; bestDistance = distance; }
+    });
+    return best;
+  }
+
   function selectPath(path) {
+    selectedEdge = null;
     selectedPath = path;
     picker.value = path;
     open.disabled = !path;
@@ -410,7 +492,7 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl 
     const node = graph.getElementById(path);
     const neighborhood = node.closedNeighborhood();
     graph.batch(() => {
-      graph.elements().removeClass('is-focused is-related is-muted is-filtered');
+      graph.elements().removeClass('is-focused is-related is-muted is-filtered is-picked');
       if (path) {
         graph.elements().not(neighborhood).addClass('is-muted');
         neighborhood.edges().addClass('is-related');
@@ -460,15 +542,15 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl 
   }
 
   graph.on('tap', (event) => {
-    if (event.target === graph) selectPath('');
+    if (event.target !== graph) return;
+    const near = edgeNear(event.renderedPosition);
+    if (near) selectEdge(edges[near.data('index')]);
+    else selectPath('');
   });
-  graph.on('tap', 'node', (event) => {
-    const path = event.target.id();
-    if (!matches.has(path)) {
-      query.value = '';
-      populatePicker();
-    }
-    selectPath(path);
+  graph.on('tap', 'edge', (event) => selectEdge(edges[event.target.data('index')]));
+  graph.on('mousemove', (event) => {
+    const overEdge = event.target === graph ? Boolean(edgeNear(event.renderedPosition)) : event.target.isEdge();
+    canvas.style.cursor = overEdge ? 'pointer' : '';
   });
   query.addEventListener('input', updateMatches, { signal });
   query.addEventListener('keydown', (event) => {
