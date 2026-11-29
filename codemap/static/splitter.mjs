@@ -201,6 +201,13 @@ export function mountSplitter(handle, {
 
   return {
     isCollapsed: () => collapsed,
+    // Opens a folded panel at its last size (used by buttons elsewhere that ask for the panel).
+    expand() {
+      if (!collapsed) return;
+      limits();
+      open(preferred ?? fallback());
+      save();
+    },
     destroy() { finish(); listeners.abort(); },
   };
 }

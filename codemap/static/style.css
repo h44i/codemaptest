@@ -1012,3 +1012,18 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 }
 .center-graph .graph-feedback :is(button, .graph-key-item) { pointer-events: auto; }
 .center-graph .graph-feedback > .hint, .center-graph .graph-key { background: transparent; }
+
+/* Right panel: same fold-to-strip behaviour as the file list */
+.panel-resize::after { background: transparent; }
+.panel-resize:is(:hover, :focus-visible, [data-resizing])::after { background: var(--accent); }
+.panel-resize { inset-inline-start: -4px; inline-size: 9px; background: transparent; border-radius: 0; z-index: 3; }
+.panel-resize::after { inset-inline-start: 4px; inline-size: 2px; block-size: 100%; inset-block-start: 0; transform: none; border-radius: 0; }
+.panel-resize:is(:hover, :focus-visible, [data-resizing]) { background: transparent; }
+.panel-resize[data-collapsed] { background: var(--toolbar); border: 1px solid var(--line); }
+.panel-resize[data-collapsed]::after { inset: 0; margin: auto; inline-size: 4px; block-size: 3rem; border-radius: 999px; background: var(--control-line); }
+.panel-resize[data-collapsed]:is(:hover, :focus-visible, [data-resizing]) { background: var(--selected); }
+@media (min-width: 60.01rem) {
+  .question-panel:has(> .panel-resize[data-collapsed]) { overflow: hidden; border-inline-start: 0; }
+  .question-panel:has(> .panel-resize[data-collapsed]) > :not(.panel-resize) { display: none; }
+  .panel-resize[data-collapsed] { inset-inline: 0; inline-size: 100%; }
+}
