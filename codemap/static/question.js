@@ -40,11 +40,10 @@ if (questionPanel) {
   const graphError = graphView.querySelector('.graph-error');
   const graphRetry = graphView.querySelector('.graph-retry');
   const sourceError = questionPanel.querySelector('.question-source-error');
-  const entryTemplate = questionPanel.querySelector('.question-entry-template');
-  const sourceTemplate = questionPanel.querySelector('.question-source-template');
   const { repository, sha, historyUrl, mapUrl, guideUrl, searchUrl } = questionPanel.dataset;
   const snapshot = { repository, sha };
   let activeTab = questions;
+  let historyItems = [];
   let showLatestQuestion = false;
   let mapMethod = 'GET';
   let displayedMap;
@@ -225,39 +224,10 @@ if (questionPanel) {
     throw new Error(fallback);
   }
 
-  function renderSource(source) {
-    const item = sourceTemplate.content.firstElementChild.cloneNode(true);
-    const lines = source.start_line === source.end_line
-      ? String(source.start_line)
-      : source.start_line + '–' + source.end_line;
-    item.querySelector('.question-file-link').href = source.file_url;
-    item.querySelector('.question-source-path').textContent = source.path;
-    item.querySelector('.question-source-lines').textContent = lines;
-    const githubLink = item.querySelector('.question-github-link');
-    githubLink.href = source.github_url;
-    githubLink.setAttribute('aria-label', 'Открыть на GitHub ' + source.path + ', строки ' + lines);
-    return item;
-  }
-
-  function renderEntry(title, text, sources) {
-    const entry = entryTemplate.content.cloneNode(true);
-    entry.querySelector('h3').textContent = title;
-    const description = entry.querySelector('p');
-    for (const [index, fragment] of text.split(/`([^`\n]+)`/).entries()) {
-      if (index % 2 === 0) {
-        description.append(fragment);
-      } else {
-        const code = document.createElement('code');
-        code.textContent = fragment;
-        description.append(code);
-      }
-    }
-    entry.querySelector('.question-sources').append(...sources.map(renderSource));
-    return entry;
-  }
-
-  function renderQuestion({ question, answer, sources }) {
-    return renderEntry(question, answer ?? 'Недостаточно данных', sources);
+  function loadPanelRenderer() {
+    return import('./discovery.mjs').catch(() => {
+      throw new Error('Не удалось загрузить правую панель. Обновите страницу.');
+    });
   }
 
   async function loadHistory() {
@@ -267,8 +237,11 @@ if (questionPanel) {
     historyStatus.textContent = 'Загружаем историю…';
     submit.disabled = true;
     try {
-      const entries = await requestJson(snapshotUrl(historyUrl), 'Не удалось загрузить историю вопросов.');
-      historyEntries.replaceChildren(...entries.map(renderQuestion));
+      const [entries, { renderHistoryEntries }] = await Promise.all([
+        requestJson(snapshotUrl(historyUrl), 'Не удалось загрузить историю вопросов.'), loadPanelRenderer(),
+      ]);
+      historyItems = entries;
+      renderHistoryEntries(historyEntries, historyItems);
       historyStatus.textContent = entries.length ? '' : 'В этом снимке пока нет вопросов';
       showLatestQuestion = true;
       if (activeTab === questions) restoreScroll();
@@ -301,8 +274,10 @@ if (questionPanel) {
     input.readOnly = true;
     questionStatus.textContent = 'Ищем фрагменты и готовим ответ…';
     try {
+      const { renderHistoryEntries } = await loadPanelRenderer();
       const result = await requestAnswer({ question, ...snapshot });
-      historyEntries.append(renderQuestion({ question, ...result }));
+      historyItems.push({ question, ...result });
+      renderHistoryEntries(historyEntries, historyItems);
       historyStatus.textContent = '';
       input.value = '';
       if (activeTab === questions && !questionPanel.hidden) {
@@ -339,9 +314,10 @@ if (questionPanel) {
       const focusResults = document.activeElement === mapAction && groups.length > 0;
       const mapContent = JSON.stringify(groups);
       if (mapContent !== displayedMap) {
+        const { renderMapEntries } = await loadPanelRenderer();
         if (activeTab === map) saveScroll();
         mapStatus.textContent = '';
-        mapEntries.replaceChildren(...groups.map(({ name, description, sources }) => renderEntry(name, description, sources)));
+        renderMapEntries(mapEntries, groups);
         displayedMap = mapContent;
         if (activeTab === map) restoreScroll();
       }
@@ -370,34 +346,10 @@ if (questionPanel) {
     guideError.hidden = true;
     guideStatus.textContent = 'Загружаем путеводитель…';
     try {
-      const guide = await requestJson(snapshotUrl(guideUrl), 'Не удалось загрузить путеводитель.');
-      const sections = [
-        ['entry_points', 'Точки входа'],
-        ['central_modules', 'Центральные модули'],
-        ['reading_order', 'Порядок чтения'],
-      ];
-      for (const [key, title] of sections) {
-        if (!guide[key].length) continue;
-        const group = document.createElement('section');
-        group.className = 'question-entry';
-        const heading = document.createElement('h3');
-        heading.textContent = title;
-        const list = document.createElement(key === 'reading_order' ? 'ol' : 'ul');
-        list.className = 'question-sources';
-        list.setAttribute('role', 'list');
-        for (const { source, description } of guide[key]) {
-          const item = renderSource(source);
-          if (description) {
-            const detail = document.createElement('p');
-            detail.className = 'guide-description';
-            detail.textContent = description;
-            item.append(detail);
-          }
-          list.append(item);
-        }
-        group.append(heading, list);
-        guideEntries.append(group);
-      }
+      const [guide, { renderGuideResults }] = await Promise.all([
+        requestJson(snapshotUrl(guideUrl), 'Не удалось загрузить путеводитель.'), loadPanelRenderer(),
+      ]);
+      renderGuideResults(guideEntries, guide);
       guideStatus.textContent = guideEntries.firstElementChild ? '' : 'В снимке нет файлов для путеводителя';
       guideLoaded = true;
     } catch (error) {
@@ -430,22 +382,16 @@ if (questionPanel) {
     url.searchParams.set('mode', mode);
     searchSubmit.setAttribute('aria-disabled', 'true');
     searchStatus.textContent = 'Ищем фрагменты…';
-    searchResults.replaceChildren();
     search.scrollTop = 0;
     if (activeTab === search) restoreScroll();
     try {
+      const { renderSearchResults } = await loadPanelRenderer();
+      renderSearchResults(searchResults, []);
       const { hits, semantic_available: semanticAvailable } = await requestJson(url, 'Не удалось выполнить поиск.');
       if (mode === 'semantic' && !semanticAvailable) {
         throw new Error('Смысловой поиск сейчас недоступен. Можно выполнить поиск по тексту.');
       }
-      searchResults.replaceChildren(...hits.map((hit) => {
-        const item = renderSource(hit);
-        const preview = document.createElement('pre');
-        preview.className = 'search-preview';
-        preview.textContent = hit.text;
-        item.append(preview);
-        return item;
-      }));
+      renderSearchResults(searchResults, hits);
       searchStatus.textContent = hits.length ? `Показано фрагментов — ${hits.length}` : 'Совпадений не найдено';
     } catch (error) {
       searchStatus.textContent = '';

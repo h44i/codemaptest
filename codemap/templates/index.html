@@ -285,23 +285,6 @@
             <ul class="question-sources search-results" aria-label="Найденные фрагменты" role="list"></ul>
           </div>
         </div>
-        <template class="question-entry-template">
-          <article class="question-entry">
-            <h3></h3>
-            <p></p>
-            <ul class="question-sources" aria-label="Источники" role="list"></ul>
-          </article>
-        </template>
-        <template class="question-source-template">
-          <li class="question-source">
-            <a class="command question-file-link">
-              {{ icon('file') }}<code class="question-source-path"></code><code class="question-source-lines"></code>
-            </a>
-            <a class="command github-link question-github-link" target="_blank" rel="noopener noreferrer">
-              <span class="github-label">GitHub</span>{{ icon('external') }}
-            </a>
-          </li>
-        </template>
       </aside>
     {% else %}
       <section class="repository-panel empty" aria-labelledby="empty-title">

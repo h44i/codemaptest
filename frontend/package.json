@@ -1,0 +1,14 @@
+{
+  "name": "codemap-discovery",
+  "private": true,
+  "scripts": {
+    "build": "esbuild src/discovery.jsx --bundle --minify --format=esm --jsx=automatic --legal-comments=eof --outfile=../codemap/static/discovery.mjs"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

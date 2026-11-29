@@ -1,6 +1,7 @@
 /Требования и контекст/
 /.idea/
 /artifacts/
+/frontend/node_modules/
 /.agents/skills/*
 !/.agents/skills/codemap-citation-check/
 
