@@ -29,17 +29,22 @@ CodeMap помогает разобраться в незнакомом Python-�
 
 ## Запуск
 
-**Docker Compose**
+Установите Git и запустите Docker Desktop или Docker Engine с [плагином Docker Compose](https://docs.docker.com/compose/install/).
 
 ```bash
-docker compose up --build -d
+git clone https://github.com/xxkliff/codemap.git
+cd codemap
+docker compose up --build --wait -d
 docker compose exec ollama ollama pull qwen3:4b
 docker compose exec ollama ollama pull qwen3-embedding:0.6b
 ```
 
-Откройте [127.0.0.1:8002](http://127.0.0.1:8002/). Снимки и модели хранятся в отдельных томах. Порт можно изменить через `CODEMAP_PORT`.
+Compose запускает CodeMap и Ollama. Две команды `pull` загружают модели для ответов, карты и смыслового поиска при первой установке.
 
-**Локальный запуск**
+Откройте [127.0.0.1:8002](http://127.0.0.1:8002/) и вставьте ссылку на публичный Python-репозиторий. Команда `docker compose down` останавливает сервисы и сохраняет снимки и модели в томах. Порт можно изменить через `CODEMAP_PORT`.
+
+<details>
+<summary>Локальный запуск без Docker</summary>
 
 Нужны Git и Python 3.12. Для вопросов и ИИ-карты установите и запустите [Ollama](https://ollama.com/download).
 
@@ -70,7 +75,11 @@ $env:CODEMAP_EMBEDDING_MODEL = 'qwen3-embedding:0.6b'
 .\.venv\Scripts\python.exe -m uvicorn codemap.app:app --host 127.0.0.1 --port 8000
 ```
 
-Откройте [127.0.0.1:8000](http://127.0.0.1:8000/) и вставьте ссылку на публичный Python-репозиторий. За один импорт можно загрузить до 1000 файлов, 50 000 строк и 8 МБ текста.
+Откройте [127.0.0.1:8000](http://127.0.0.1:8000/).
+
+</details>
+
+За один импорт можно загрузить до 1000 файлов, 50 000 строк и 8 МБ текста.
 
 Смысловой поиск используется по умолчанию и помогает подбирать код для ответов. При недоступной модели сервис ищет по словам. [Оценка поиска](eval/README.md)
 
