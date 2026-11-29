@@ -450,16 +450,23 @@ input[aria-invalid='true'] { border-color: var(--syntax-string); }
 
 .repository-guide h2 { font-size: .875rem; font-weight: 650; }
 .guide-entries h3 { margin-block: .625rem var(--panel-gap); }
-.guide-entries .question-sources { margin-block-start: 0; }
+.guide-entries .question-sources { gap: 0; margin-block-start: 0; }
 .guide-entries .question-source, .search-results .question-source {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
 }
 
+.guide-entries .question-source { row-gap: 0; padding-block: var(--panel-gap); }
+.guide-entries .question-source + .question-source { border-block-start: 1px solid var(--line); }
+.guide-entries .question-source-path { color: var(--ink); font-weight: 600; }
+.guide-entries .question-source-lines { font-size: .75rem; }
+.guide-entries .question-github-link { grid-row: 1; grid-column: 2; }
+
 .guide-description {
+  grid-row: 2;
   grid-column: 1 / -1;
-  padding-inline: .5rem;
+  padding-inline: calc(.5rem + .9375rem + var(--panel-gap)) .5rem;
   color: var(--muted);
   font-size: .8125rem;
 }

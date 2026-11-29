@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { followLink, requestJson, tabArrow, withQuery } from './api.js';
 import { Fragments, Icon } from './icons.jsx';
+import { isMarkdown, markdownAnchor, MarkdownPreview } from './markdown.jsx';
 
 function FileTree({ directory, snapshot, index, selected, openFile, depth = 0, prefix = '' }) {
   return <ul className="tree" style={{ '--depth': depth }} role="list">
@@ -29,9 +30,34 @@ function Folder({ name, active, expanded, children }) {
   </details>;
 }
 
-function FileView({ selected, showTree, source }) {
+function FileView({ active, selected, paths, snapshot, index, openFile, showTree, source }) {
+  const [format, setFormat] = useState(null);
+  const [start, end] = selected?.range ?? [];
+  const markdown = selected && isMarkdown(selected.path);
+  const preview = markdown && (format?.file === selected ? format.preview : !start);
+  const { files, directories } = useMemo(() => {
+    const directories = new Set();
+    for (const path of paths) {
+      for (let slash = path.indexOf('/'); slash !== -1; slash = path.indexOf('/', slash + 1)) {
+        directories.add(path.slice(0, slash));
+      }
+    }
+    return { files: new Set(paths), directories };
+  }, [paths]);
+
+  useLayoutEffect(() => {
+    if (!preview || !source.current) return;
+    source.current.scrollTo(0, 0);
+    if (!start) markdownAnchor(source.current, location.hash)?.scrollIntoView({ block: 'start', inline: 'nearest' });
+  }, [preview, selected, source, start]);
+
+  useLayoutEffect(() => {
+    if (!active || preview || !start) return;
+    const range = source.current?.querySelector('.source-range');
+    if (range) source.current.scrollTop = range.offsetTop;
+  }, [active, preview, selected, source, start]);
+
   if (!selected) return <p className="source-empty">В снимке нет файлов.</p>;
-  const [start, end] = selected.range ?? [];
   return <section className="file-view" aria-labelledby="file-title">
     <header className="pane-heading file-heading">
       <button className="command back-to-tree" type="button" onClick={showTree}>
@@ -41,14 +67,22 @@ function FileView({ selected, showTree, source }) {
       <a className="command github-link" href={selected.github_url} target="_blank" rel="noopener noreferrer" aria-label="Открыть на GitHub">
         <span className="github-label">GitHub</span><Icon name="external" />
       </a>
+      {markdown && <div className="markdown-modes" role="group" aria-label="Режим Markdown">
+        <button className="command" type="button" aria-pressed={preview}
+          onClick={() => setFormat({ file: selected, preview: true })}>Просмотр</button>
+        <button className="command" type="button" aria-pressed={!preview}
+          onClick={() => setFormat({ file: selected, preview: false })}>Исходник</button>
+      </div>}
     </header>
     {selected.numbers ? <div ref={source} className="source-scroll" tabIndex={0} role="region"
-      aria-label={start ? `Содержимое файла, выделены строки ${start}–${end}` : 'Содержимое файла'}>
-      <div className="source-contents" style={start ? { '--range-offset': start - 1, '--range-length': end - start + 1 } : undefined}>
-        {start && <span id="cited-lines" className="source-range" aria-hidden="true" />}
-        <pre className="source-gutter" aria-hidden="true">{selected.numbers}</pre>
-        <pre className="source-code"><code><Fragments parts={selected.fragments} /></code></pre>
-      </div>
+      aria-label={preview ? 'Просмотр Markdown' : start ? `Содержимое файла, выделены строки ${start}–${end}` : 'Содержимое файла'}>
+      {preview
+        ? <MarkdownPreview text={selected.fragments[0][1]} path={selected.path} {...{ snapshot, files, directories, index, openFile }} />
+        : <div className="source-contents" style={start ? { '--range-offset': start - 1, '--range-length': end - start + 1 } : undefined}>
+          {start && <span id="cited-lines" className="source-range" aria-hidden="true" />}
+          <pre className="source-gutter" aria-hidden="true">{selected.numbers}</pre>
+          <pre className="source-code"><code><Fragments parts={selected.fragments} /></code></pre>
+        </div>}
     </div> : <p className="source-empty">Файл пуст.</p>}
   </section>;
 }
@@ -117,8 +151,6 @@ export function Workbench({ view, snapshot, center, selectCenter, openFile, show
   useLayoutEffect(() => {
     const selected = tree.current?.querySelector('.tree-link[aria-current="page"]');
     if (selected?.getClientRects().length) selected.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    const range = source.current?.querySelector('.source-range');
-    if (range) source.current.scrollTop = range.offsetTop;
   }, [view.selected, center]);
 
   return <div className="workbench">
@@ -138,7 +170,8 @@ export function Workbench({ view, snapshot, center, selectCenter, openFile, show
         {error && <p className="error" role="alert">{error}</p>}
       </header>
       <div id="code-content" role="tabpanel" aria-labelledby="code-mode-tab" className="center-code" hidden={center !== 'code'}>
-        <FileView selected={view.selected} showTree={showTree} source={source} />
+        <FileView active={center === 'code'} selected={view.selected} paths={view.snapshot.paths} index={view.urls.index}
+          {...{ snapshot, openFile, showTree, source }} />
       </div>
       <ImportGraph active={center === 'graph'} {...{ snapshot, urls: view.urls, openFile }} />
     </div>

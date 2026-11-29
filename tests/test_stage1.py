@@ -17,7 +17,7 @@ from codemap.app import create_app
 
 FIXTURE = Path(__file__).parent / "fixture"
 URL = "https://github.com/codemap-fixture/sample"
-EXPECTED_FILES = ["README.md", "pyproject.toml", "src/sample/limits.py", "src/sample/report #1.py"]
+EXPECTED_FILES = ["README.md", "pyproject.toml", "src/README.md", "src/sample/limits.py", "src/sample/report #1.py"]
 HIGHLIGHT_SOURCE = (
     '\r\n'
     'def пример():\r\n'
@@ -162,7 +162,7 @@ class StageOneTest(unittest.TestCase):
         self.assertEqual(response.status_code, 404)
         self.assertIn(self.sha, response.text)
         self.clone.side_effect = None
-        for name, limit, message in (("MAX_FILES", 3, "Слишком много файлов"), ("MAX_BYTES", 100, "Слишком много текста")):
+        for name, limit, message in (("MAX_FILES", 4, "Слишком много файлов"), ("MAX_BYTES", 100, "Слишком много текста")):
             with self.subTest(limit=name), patch.object(repository, name, limit):
                 response = self.client.post("/import", data={"url": URL})
                 self.assertEqual(response.status_code, 413)

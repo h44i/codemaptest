@@ -17,7 +17,8 @@ GITHUB_URL = re.compile(
     r"https://github\.com/([a-z0-9]+(?:-[a-z0-9]+)*)/([a-z0-9_.-]+)/?",
     re.ASCII | re.IGNORECASE,
 )
-README_SUFFIXES = {"", ".md", ".markdown", ".rst", ".txt", ".adoc", ".org"}
+MARKDOWN_SUFFIXES = {".md", ".markdown"}
+README_SUFFIXES = {"", ".rst", ".txt", ".adoc", ".org"}
 
 
 class ImportFailure(Exception):
@@ -124,6 +125,7 @@ def supported(path: PurePosixPath) -> bool:
     suffix = path.suffix.lower()
     return (
         suffix == ".py"
+        or suffix in MARKDOWN_SUFFIXES
         or path.name.lower() == "pyproject.toml"
         or (
             len(path.parts) == 1

@@ -1,3 +1,3 @@
 # Nested notes
 
-Used to check that only the root README is included.
+Used to check that Markdown files are included outside the repository root.

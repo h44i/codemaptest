@@ -100,6 +100,23 @@ class SnapshotCatalogTest(unittest.TestCase):
         storage.activate_snapshot(self.database, REPOSITORY, SECOND)
         self.assertEqual(storage.active_snapshot(self.database).selected_file, SECOND_FILES[0])
 
+    def test_refresh_adds_markdown_to_existing_active_and_archived_snapshots_without_replacing_sources(self):
+        storage.save_snapshot(self.database, REPOSITORY, FIRST, FIRST_FILES)
+        storage.save_question(self.database, REPOSITORY, FIRST, "Existing question", None, [])
+        guide = SourceFile("docs/guide.md", "# Importing Markdown\n")
+        storage.cache_snapshot(self.database, REPOSITORY, FIRST, [guide, SourceFile(FIRST_FILES[0].path, "changed source")])
+        storage.cache_snapshot(self.database, REPOSITORY, FIRST, [guide])
+        self.assertEqual(storage.active_snapshot(self.database, FIRST_FILES[0].path).selected_file, FIRST_FILES[0])
+        self.assertEqual(storage.active_snapshot(self.database, guide.path).selected_file, guide)
+        self.assertTrue(storage.search_snapshot(self.database, REPOSITORY, FIRST, '"Markdown"'))
+
+        storage.save_snapshot(self.database, REPOSITORY, SECOND, SECOND_FILES)
+        notes = SourceFile("docs/notes.markdown", "# Notes\n")
+        storage.cache_snapshot(self.database, REPOSITORY, FIRST, [notes, guide])
+        storage.activate_snapshot(self.database, REPOSITORY, FIRST)
+        self.assertEqual(storage.active_snapshot(self.database, notes.path).selected_file, notes)
+        self.assertEqual([entry.question for entry in storage.question_history(self.database, REPOSITORY, FIRST)], ["Existing question"])
+
     def test_initialize_migrates_an_existing_active_snapshot(self):
         storage.save_snapshot(self.database, REPOSITORY, FIRST, FIRST_FILES)
         storage.save_question(self.database, REPOSITORY, FIRST, "Existing question", None, [])

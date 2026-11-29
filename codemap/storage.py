@@ -3,12 +3,12 @@ import sqlite3
 from collections.abc import Iterable
 from contextlib import closing
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from pydantic import TypeAdapter
 
 from codemap.chunking import physical_lines as physical_lines, source_chunks
-from codemap.repository import SourceFile
+from codemap.repository import MARKDOWN_SUFFIXES, SourceFile
 
 
 BASE_CLASS = re.compile(r"^[ \t]*class[ \t]+[^\W\d]\w*\([ \t]*([^\W\d]\w*)", re.MULTILINE)
@@ -367,20 +367,47 @@ def list_snapshots(database: Path) -> list[SnapshotSummary]:
         ]
 
 
+def _new_markdown_files(files: list[SourceFile], saved_paths: Iterable[tuple[str]]) -> list[SourceFile]:
+    saved = {path for (path,) in saved_paths}
+    return [file for file in files if PurePosixPath(file.path).suffix.lower() in MARKDOWN_SUFFIXES and file.path not in saved]
+
+
+def _extend_active_markdown(connection: sqlite3.Connection, files: list[SourceFile]) -> None:
+    missing = _new_markdown_files(files, connection.execute("SELECT path FROM source_file WHERE snapshot_id = 1"))
+    if missing:
+        connection.executemany(
+            "INSERT INTO source_file (snapshot_id, path, source) VALUES (1, ?, ?)",
+            ((file.path, file.text) for file in missing),
+        )
+        index_files(connection, missing)
+
+
 def cache_snapshot(database: Path, repository: str, sha: str, files: list[SourceFile]) -> None:
     with closing(connect(database)) as connection, connection:
         connection.execute("BEGIN IMMEDIATE")
         if _active_identity(connection) == (repository, sha):
+            _extend_active_markdown(connection, files)
             return
         archive = connection.execute("""
             INSERT INTO snapshot_archive (repository, sha) VALUES (?, ?)
             ON CONFLICT (repository, sha) DO NOTHING RETURNING id
             """, (repository, sha)).fetchone()
+        position = 0
         if archive is None:
-            return
+            archive = connection.execute(
+                "SELECT id FROM snapshot_archive WHERE repository = ? AND sha = ?", (repository, sha),
+            ).fetchone()
+            files = _new_markdown_files(files, connection.execute(
+                "SELECT path FROM archived_source WHERE archive_id = ?", archive,
+            ))
+            if not files:
+                return
+            (position,) = connection.execute(
+                "SELECT COALESCE(MAX(position) + 1, 0) FROM archived_source WHERE archive_id = ?", archive,
+            ).fetchone()
         connection.executemany(
             "INSERT INTO archived_source (archive_id, position, path, source) VALUES (?, ?, ?, ?)",
-            ((archive[0], position, file.path, file.text) for position, file in enumerate(files)),
+            ((archive[0], index, file.path, file.text) for index, file in enumerate(files, position)),
         )
 
 
@@ -416,6 +443,8 @@ def save_snapshot(database: Path, repository: str, sha: str, files: list[SourceF
         active = _active_identity(connection)
         if active != identity:
             _replace_active_snapshot(connection, identity, files, active)
+        else:
+            _extend_active_markdown(connection, files)
 
 
 def activate_snapshot(database: Path, repository: str, sha: str) -> None:

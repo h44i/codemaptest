@@ -1,6 +1,41 @@
 import cytoscape from './vendor/cytoscape.esm.min.mjs';
 import { dependencyLayers } from './dependency-layers.mjs';
 
+function graphStyle(canvas) {
+  const colors = getComputedStyle(canvas);
+  const token = (name, fallback) => colors.getPropertyValue(name).trim() || fallback;
+  return [
+    {
+      selector: 'node',
+      style: {
+        shape: 'round-rectangle', width: 'data(width)', height: 'data(width)',
+        label: 'data(label)', color: token('--selected-ink'), 'font-family': token('--mono').split(',')[0].replaceAll("'", ''), 'font-size': 12,
+        'text-valign': 'center', 'text-halign': 'center', 'text-wrap': 'ellipsis',
+        'text-max-width': (node) => node.data('width') - 16, 'min-zoomed-font-size': 5,
+        'background-color': token('--selected'), 'border-color': token('--accent'), 'border-width': 1,
+      },
+    },
+    {
+      selector: 'edge',
+      style: {
+        width: 1.5, 'curve-style': 'bezier', 'line-color': token('--control-line'),
+        'target-arrow-shape': 'triangle', 'target-arrow-color': token('--accent'),
+      },
+    },
+    { selector: 'node.is-muted', style: { opacity: token('--graph-muted-node-opacity', .35) } },
+    { selector: 'edge.is-muted', style: { opacity: token('--graph-muted-edge-opacity', .17) } },
+    {
+      selector: 'edge.is-related',
+      style: { width: 2.5, 'line-color': token('--accent'), 'z-index': 1 },
+    },
+    {
+      selector: 'node.is-focused',
+      style: { 'border-width': 3, 'background-color': token('--selected-hover'), 'z-index': 2 },
+    },
+    { selector: 'node.is-filtered', style: { display: 'none' } },
+  ];
+}
+
 export function renderImportGraph(view, { nodes, edges }, openFile) {
   const canvas = view.querySelector('.graph-canvas');
   const controls = view.querySelector('.graph-controls');
@@ -14,8 +49,6 @@ export function renderImportGraph(view, { nodes, edges }, openFile) {
   const status = view.querySelector('.graph-selection-status');
   const listeners = new AbortController();
   const { signal } = listeners;
-  const colors = getComputedStyle(canvas);
-  const token = (name) => colors.getPropertyValue(name).trim();
   const columns = Math.ceil(Math.sqrt(nodes.length));
   const paths = nodes.map(({ path }) => path);
   const coseLayout = { name: 'cose', animate: false, fit: false, componentSpacing: 28, idealEdgeLength: 64 };
@@ -55,40 +88,15 @@ export function renderImportGraph(view, { nodes, edges }, openFile) {
     minZoom: .005,
     maxZoom: 2,
     autounselectify: true,
-    style: [
-      {
-        selector: 'node',
-        style: {
-          shape: 'round-rectangle', width: 'data(width)', height: 'data(width)',
-          label: 'data(label)', color: token('--selected-ink'), 'font-family': token('--mono').split(',')[0].replaceAll("'", ''), 'font-size': 12,
-          'text-valign': 'center', 'text-halign': 'center', 'text-wrap': 'ellipsis',
-          'text-max-width': (node) => node.data('width') - 16, 'min-zoomed-font-size': 5,
-          'background-color': token('--selected'), 'border-color': token('--accent'), 'border-width': 1,
-        },
-      },
-      {
-        selector: 'edge',
-        style: {
-          width: 1.5, 'curve-style': 'bezier', 'line-color': token('--control-line'),
-          'target-arrow-shape': 'triangle', 'target-arrow-color': token('--accent'),
-        },
-      },
-      { selector: 'node.is-muted', style: { opacity: .35 } },
-      { selector: 'edge.is-muted', style: { opacity: .17 } },
-      {
-        selector: 'edge.is-related',
-        style: { width: 2.5, 'line-color': token('--accent'), 'z-index': 1 },
-      },
-      {
-        selector: 'node.is-focused',
-        style: { 'border-width': 3, 'background-color': token('--selected-hover'), 'z-index': 2 },
-      },
-      { selector: 'node.is-filtered', style: { display: 'none' } },
-    ],
+    style: graphStyle(canvas),
   });
 
   // Square layout bounds reserve label width when CoSE packs disconnected components.
   graph.batch(() => graph.nodes().forEach((node) => node.style('height', node.data('height'))));
+  const recolor = () => graph.style(graphStyle(canvas)).update();
+  const themeObserver = new MutationObserver(recolor);
+  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  matchMedia('(prefers-contrast: more)').addEventListener('change', recolor, { signal });
   let matches;
   let selectedPath = '';
   let layered = layersFirst;
@@ -223,6 +231,7 @@ export function renderImportGraph(view, { nodes, edges }, openFile) {
   return () => {
     listeners.abort();
     observer.disconnect();
+    themeObserver.disconnect();
     graph.destroy();
   };
 }

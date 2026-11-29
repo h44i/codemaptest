@@ -25,7 +25,7 @@
 import { Fragments, Icon } from './icons.jsx';
 import { followLink } from './api.js';
 
-function SourceItem({ source, openSource, children, heading = false }) {
+function SourceItem({ source, openSource, children, heading = false, description }) {
   const lines = source.start_line === source.end_line
     ? String(source.start_line)
     : `${source.start_line}–${source.end_line}`;
@@ -37,6 +37,7 @@ function SourceItem({ source, openSource, children, heading = false }) {
         {heading ? <h3 className="search-result-title">{source.path}</h3> : <code className="question-source-path">{source.path}</code>}
         <code className="question-source-lines">{lines}</code>
       </a>
+      {description ? <p className="guide-description">{description}</p> : null}
       <a className="command github-link question-github-link" href={source.github_url}
          target="_blank" rel="noopener noreferrer" aria-label={`Открыть на GitHub ${source.path}, строки ${lines}`}>
         <span className="github-label">GitHub</span><Icon name="external" />
@@ -97,9 +98,7 @@ export function GuideResults({ guide, openSource }) {
         <h3>{title}</h3>
         <List className="question-sources" role="list">
           {items.map(({ source, description }) => (
-            <SourceItem key={source.file_url} source={source} openSource={openSource}>
-              {description ? <p className="guide-description">{description}</p> : null}
-            </SourceItem>
+            <SourceItem key={source.file_url} source={source} openSource={openSource} description={description} />
           ))}
         </List>
       </section>

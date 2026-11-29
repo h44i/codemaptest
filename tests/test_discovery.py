@@ -55,8 +55,9 @@ class DiscoveryTest(unittest.TestCase):
 
     def test_page_versions_browser_assets_together(self):
         page = self.client.get("/").text
-        for name in ("style.css", "workspace.mjs", "import-graph.mjs"):
+        for name in ("style.css", "theme-init.js", "theme.css", "markdown.css", "workspace.mjs", "import-graph.mjs"):
             self.assertRegex(page, rf'/static/{escape(name)}\?v=[a-f0-9]{{12}}"')
+            self.assertEqual(self.client.get(f"/static/{name}").status_code, 200)
 
     def test_workspace_returns_pinned_file_and_highlight_for_react_navigation(self):
         response = self.client.get("/workspace", params={**self.snapshot, "file": "helpers.py", "start_line": 2, "end_line": 3})
