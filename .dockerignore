@@ -1,0 +1,12 @@
+**
+!requirements.txt
+!frontend/
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/src/
+!frontend/src/**
+!codemap/
+!codemap/**
+**/node_modules/
+**/__pycache__/
+**/*.pyc

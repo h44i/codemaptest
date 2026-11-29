@@ -20,12 +20,24 @@ CodeMap помогает разобраться в незнакомом Python-�
 ## Возможности
 
 - Фоновый импорт публичных репозиториев GitHub и повторное открытие сохранённых снимков.
-- Просмотр кода с подсветкой и поиск по словам или по смыслу.
+- Смысловой поиск по коду с подсвеченным предпросмотром и переключением режима.
 - Вопросы по коду с историей ответов и ссылками на строки конкретного коммита.
 - ИИ-карта проекта и путеводитель с точками входа и порядком чтения.
-- Граф внутренних импортов Python, построенный по синтаксическому дереву.
+- Граф импортов с поиском модулей, выделением связей и раскладкой по слоям.
 
 ## Запуск
+
+**Docker Compose**
+
+```bash
+docker compose up --build -d
+docker compose exec ollama ollama pull qwen3:4b
+docker compose exec ollama ollama pull qwen3-embedding:0.6b
+```
+
+Откройте [127.0.0.1:8002](http://127.0.0.1:8002/). Снимки и модели хранятся в отдельных томах. Порт можно изменить через `CODEMAP_PORT`.
+
+**Локальный запуск**
 
 Нужны Git и Python 3.12. Для вопросов и ИИ-карты установите и запустите [Ollama](https://ollama.com/download).
 
@@ -38,7 +50,8 @@ python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 ollama pull qwen3:4b
-CODEMAP_OLLAMA_MODEL=qwen3:4b python -m uvicorn codemap.app:app --host 127.0.0.1 --port 8000
+ollama pull qwen3-embedding:0.6b
+CODEMAP_OLLAMA_MODEL=qwen3:4b CODEMAP_EMBEDDING_MODEL=qwen3-embedding:0.6b python -m uvicorn codemap.app:app --host 127.0.0.1 --port 8000
 ```
 
 **Windows (PowerShell)**
@@ -49,12 +62,14 @@ cd codemap
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ollama pull qwen3:4b
+ollama pull qwen3-embedding:0.6b
 $env:CODEMAP_OLLAMA_MODEL = 'qwen3:4b'
+$env:CODEMAP_EMBEDDING_MODEL = 'qwen3-embedding:0.6b'
 .\.venv\Scripts\python.exe -m uvicorn codemap.app:app --host 127.0.0.1 --port 8000
 ```
 
-Откройте [127.0.0.1:8000](http://127.0.0.1:8000/) и вставьте ссылку на публичный Python-репозиторий. За один импорт можно загрузить до 200 файлов и 2 МБ текста.
+Откройте [127.0.0.1:8000](http://127.0.0.1:8000/) и вставьте ссылку на публичный Python-репозиторий. За один импорт можно загрузить до 1000 файлов, 50 000 строк и 8 МБ текста.
 
-Для поиска по смыслу настройте локальную модель Ollama через `CODEMAP_EMBEDDING_MODEL`. Установка модели и результаты проверки описаны в [оценке поиска](eval/README.md).
+Смысловой поиск используется по умолчанию и помогает подбирать код для ответов. При недоступной модели сервис ищет по словам. [Оценка поиска](eval/README.md)
 
-В проекте используются Python, FastAPI, Jinja2, React, SQLite и Ollama. Сборка React включена в репозиторий. После правок компонентов её можно обновить командами `npm ci --prefix frontend` и `npm run build --prefix frontend`.
+Рабочая область написана на React, серверная часть использует Python, FastAPI, SQLite и Ollama. Сборка React включена в репозиторий. После правок компонентов её можно обновить командами `npm ci --prefix frontend` и `npm run build --prefix frontend`.

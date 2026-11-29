@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        run: |
+          python -m pip install -r requirements-dev.txt
+          npm ci --prefix frontend
+      - name: Run Python tests
+        run: python -m unittest discover -s tests
+      - name: Run frontend tests
+        run: npm test --prefix frontend
+      - name: Verify generated frontend assets
+        run: |
+          npm run build --prefix frontend
+          git diff --exit-code -- codemap/static/
+          test -z "$(git ls-files --others --exclude-standard codemap/static/)"
+      - name: Validate Compose and start CodeMap
+        run: |
+          docker compose config --quiet
+          docker compose up --build --no-deps --wait --wait-timeout 60 app
+          curl --fail --silent --show-error --output /dev/null http://127.0.0.1:8002/
+          curl --fail --silent --show-error --output /dev/null http://127.0.0.1:8002/static/workspace.mjs
+      - name: Remove containers
+        if: always()
+        run: docker compose down --volumes

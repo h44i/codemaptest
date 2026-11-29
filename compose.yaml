@@ -1,0 +1,31 @@
+name: codemap-unified
+
+services:
+  app:
+    build: .
+    init: true
+    depends_on:
+      - ollama
+    environment:
+      CODEMAP_OLLAMA_URL: http://ollama:11434
+      CODEMAP_OLLAMA_ALLOWED_HOST: ollama
+      CODEMAP_OLLAMA_MODEL: ${CODEMAP_OLLAMA_MODEL:-qwen3:4b}
+      CODEMAP_EMBEDDING_MODEL: ${CODEMAP_EMBEDDING_MODEL-qwen3-embedding:0.6b}
+    ports:
+      - "127.0.0.1:${CODEMAP_PORT:-8002}:8000"
+    volumes:
+      - codemap-data:/app/data
+
+  ollama:
+    image: ollama/ollama
+    healthcheck:
+      test: ["CMD-SHELL", "OLLAMA_HOST=127.0.0.1:11434 ollama list"]
+      interval: 10s
+      timeout: 5s
+      start_period: 10s
+    volumes:
+      - ollama-models:/root/.ollama
+
+volumes:
+  codemap-data:
+  ollama-models:
