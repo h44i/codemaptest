@@ -34,3 +34,28 @@ test('preserves standalone files and accepts an empty graph', () => {
   assert.deepEqual(dependencyLayers(['b.py', 'a.py'], []), [['a.py', 'b.py']]);
   assert.deepEqual(dependencyLayers([], []), []);
 });
+
+test('loadOrder puts dependencies first, follows import lines, and survives cycles', async () => {
+  const { loadOrder } = await import('../../codemap/static/dependency-layers.mjs');
+  const edges = [
+    { source: 'main.py', target: 'report.py', lines: [3] },
+    { source: 'main.py', target: 'parsers.py', lines: [1] },
+    { source: 'parsers.py', target: 'errors.py', lines: [2] },
+    { source: 'report.py', target: 'parsers.py', lines: [1] },
+    { source: 'errors.py', target: 'parsers.py', lines: [1] },
+  ];
+  assert.deepEqual(loadOrder('main.py', edges), ['errors.py', 'parsers.py', 'report.py', 'main.py']);
+  assert.deepEqual(loadOrder('alone.py', edges), ['alone.py']);
+});
+
+test('fileRole and plural give human categories and Russian word forms', async () => {
+  const { fileRole, plural } = await import('../../codemap/static/dependency-layers.mjs');
+  assert.equal(fileRole('tests/test_cli.py', 0, 2), 'test');
+  assert.equal(fileRole('src/app/__main__.py', 0, 3), 'entry');
+  assert.equal(fileRole('src/app/errors.py', 4, 0), 'base');
+  assert.equal(fileRole('src/app/parsers.py', 2, 2), 'middle');
+  assert.equal(fileRole('src/app/__init__.py', 0, 0), 'alone');
+  const files = (n) => plural(n, 'файл', 'файла', 'файлов');
+  assert.deepEqual([1, 2, 5, 11, 12, 21, 22, 25].map(files),
+    ['файл', 'файла', 'файлов', 'файлов', 'файлов', 'файл', 'файла', 'файлов']);
+});

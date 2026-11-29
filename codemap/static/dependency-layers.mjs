@@ -66,3 +66,50 @@ export function dependencyLayers(paths, edges) {
   }
   return layers.map((layer) => layer.sort(([a], [b]) => (a < b ? -1 : 1)).flat());
 }
+
+// Files in the order Python would need them: every dependency comes before its importer.
+// Imports are followed in the order of their first line; cycles are cut where they close.
+export function loadOrder(start, edges) {
+  const imports = new Map();
+  for (const { source, target, lines } of edges) {
+    if (!imports.has(source)) imports.set(source, []);
+    imports.get(source).push({ target, line: Math.min(...lines) });
+  }
+  for (const list of imports.values()) list.sort((a, b) => a.line - b.line || (a.target < b.target ? -1 : 1));
+
+  const seen = new Set();
+  const order = [];
+  function visit(path) {
+    if (seen.has(path)) return;
+    seen.add(path);
+    for (const { target } of imports.get(path) ?? []) visit(target);
+    order.push(path);
+  }
+  visit(start);
+  return order;
+}
+
+export const ROLES = {
+  entry: { title: 'Точка входа', hint: 'С него начинается работа: его никто не импортирует, а он использует другие файлы.' },
+  base: { title: 'Основа', hint: 'Не зависит от других файлов проекта, зато на нём держатся другие.' },
+  middle: { title: 'Рабочий модуль', hint: 'Использует другие файлы и сам нужен другим.' },
+  test: { title: 'Тесты', hint: 'Проверяют работу других файлов, в самой программе не участвуют.' },
+  alone: { title: 'Сам по себе', hint: 'Не связан с другими Python-файлами проекта.' },
+};
+
+export function fileRole(path, importers, imports) {
+  const name = path.split('/').at(-1);
+  if (/(^|\/)tests?\//.test(path) || /^test_.*\.py$|_test\.py$/.test(name) || name === 'conftest.py') return 'test';
+  if (!importers && !imports) return 'alone';
+  if (!importers) return 'entry';
+  if (!imports) return 'base';
+  return 'middle';
+}
+
+export function plural(count, one, few, many) {
+  const tail = count % 100;
+  const last = count % 10;
+  if (tail > 10 && tail < 20) return many;
+  if (last === 1) return one;
+  return last >= 2 && last <= 4 ? few : many;
+}

@@ -114,6 +114,7 @@ class ImportNode(BaseModel):
     path: str
     file_url: str
     rank: float
+    symbols: list[dependencies.Symbol] = []
 
 
 class ImportGraphResponse(BaseModel):
@@ -516,7 +517,8 @@ def create_app(database: Path = DEFAULT_DATABASE) -> FastAPI:
             nodes=[
                 ImportNode(path=file.path, file_url=str(index_url.include_query_params(
                     file=file.path, repository=snapshot.repository, sha=snapshot.sha,
-                )), rank=ranks[file.path])
+                )), rank=ranks[file.path],
+                           symbols=dependencies.top_level_symbols(file))
                 for file in files
             ],
             edges=edges,

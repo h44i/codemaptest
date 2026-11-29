@@ -867,3 +867,74 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
     box-shadow: inset 0 0 0 1px Highlight;
   }
 }
+
+/* Details of the file selected in the import graph */
+:root {
+  --role-entry: #b0652a; --role-entry-bg: #f6e4d3;
+  --role-base: #2f6f8f; --role-base-bg: #dcebf3;
+  --role-middle: #3c7a5c; --role-middle-bg: #dfeee5;
+  --role-test: #7a6a9a; --role-test-bg: #ebe6f3;
+  --role-alone: #8a8d85; --role-alone-bg: #eeeeea;
+}
+.center-graph { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+.graph-key { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; padding: .25rem var(--edge) .5rem; font-size: .8125rem; color: var(--muted); }
+.graph-key-hint { flex: 1 1 100%; }
+.graph-key-item { display: inline-flex; align-items: center; gap: .375rem; color: var(--ink); cursor: help; }
+.graph-swatch { display: inline-block; inline-size: .875rem; block-size: .875rem; border: 2px solid; border-radius: 4px; }
+.graph-swatch, .graph-role, .graph-kind { border-color: var(--c); background: var(--bg); }
+.role-entry { --c: var(--role-entry); --bg: var(--role-entry-bg); }
+.role-base { --c: var(--role-base); --bg: var(--role-base-bg); }
+.role-middle { --c: var(--role-middle); --bg: var(--role-middle-bg); }
+.role-test { --c: var(--role-test); --bg: var(--role-test-bg); }
+.role-alone { --c: var(--role-alone); --bg: var(--role-alone-bg); }
+
+.graph-details[hidden] { display: none; }
+.graph-details {
+  grid-row: 4;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
+  align-items: start;
+  gap: .75rem;
+  max-block-size: 48vh;
+  overflow: auto;
+  padding: .75rem var(--edge) 1rem;
+  border-block-start: 1px solid var(--line);
+  background: var(--sidebar);
+  font-size: .875rem;
+  line-height: 1.45;
+}
+.graph-details-head { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: .5rem 1rem; }
+.graph-details-title { min-width: 0; }
+.graph-details-title h2 { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: 0; font: 600 1.125rem var(--mono); overflow-wrap: anywhere; }
+.graph-path { margin: .125rem 0 0; color: var(--muted); font: .8125rem var(--mono); overflow-wrap: anywhere; }
+.graph-role { display: inline-block; padding: .0625rem .5rem; border: 1px solid; border-radius: 999px; color: var(--ink); font: 600 .75rem/1.5 system-ui, sans-serif; }
+.graph-details-actions { display: flex; gap: var(--panel-gap); }
+.graph-details-actions .command { border: 1px solid var(--control-line); }
+.graph-summary { grid-column: 1 / -1; margin: 0; max-inline-size: 70ch; }
+.graph-card { min-width: 0; padding: .625rem .75rem; border: 1px solid var(--line); border-radius: 8px; background: var(--source); }
+.graph-card h3 { display: flex; align-items: center; gap: .5rem; margin: 0 0 .25rem; font-size: .9375rem; }
+.graph-count { padding: 0 .5rem; border-radius: 999px; color: var(--selected-ink); background: var(--selected); font-size: .75rem; font-weight: 600; }
+.graph-lead { margin: 0 0 .5rem; color: var(--muted); font-size: .8125rem; }
+.graph-card ul, .graph-card ol { margin: 0; padding: 0; list-style: none; }
+.graph-symbols li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .5rem; padding-block: .25rem; border-block-start: 1px solid var(--guide); }
+.graph-symbols li:first-child { border-block-start: 0; }
+.graph-kind { padding: 0 .4rem; border: 1px solid; border-radius: 4px; color: var(--ink); font-size: .6875rem; text-transform: uppercase; letter-spacing: .03em; }
+.kind-function { --c: var(--role-base); --bg: var(--role-base-bg); }
+.kind-class { --c: var(--role-entry); --bg: var(--role-entry-bg); }
+.graph-doc { flex-basis: 100%; color: var(--muted); font-size: .8125rem; }
+.graph-card code, .graph-link, .graph-chip { font-family: var(--mono); font-size: .8125rem; }
+.graph-line, .graph-verb { color: var(--muted); }
+.graph-edge { padding-block: .5rem; border-block-start: 1px solid var(--guide); }
+.graph-edge:first-of-type { border-block-start: 0; }
+.graph-edge-title { margin: 0 0 .25rem; }
+.graph-chips { display: inline-flex; flex-wrap: wrap; gap: .25rem; vertical-align: middle; }
+.graph-chip { padding: 0 .4rem; border-radius: 4px; background: var(--selected); color: var(--selected-ink); }
+.graph-uses li { padding-inline-start: 1rem; position: relative; color: var(--ink); }
+.graph-uses li::before { content: '↳'; position: absolute; inset-inline-start: 0; color: var(--muted); }
+.graph-link { padding: 0; border: 0; color: var(--accent); background: none; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.graph-link.is-current { color: var(--ink); text-decoration: none; cursor: default; }
+.graph-chain { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem .25rem; }
+.graph-chain li { display: inline-flex; align-items: center; }
+.graph-chain li:not(:last-child)::after { content: '→'; margin-inline-start: .375rem; color: var(--muted); }
+.graph-chain .graph-link { padding: .125rem .5rem; border: 1px solid var(--control-line); border-radius: 6px; text-decoration: none; background: var(--surface); }
+.graph-chain .graph-link.is-current { border-color: var(--accent); background: var(--selected); color: var(--selected-ink); }

@@ -1,5 +1,5 @@
 import cytoscape from './vendor/cytoscape.esm.min.mjs';
-import { dependencyLayers } from './dependency-layers.mjs';
+import { dependencyLayers, loadOrder, fileRole, plural, ROLES } from './dependency-layers.mjs';
 
 function graphStyle(canvas) {
   const colors = getComputedStyle(canvas);
@@ -22,6 +22,10 @@ function graphStyle(canvas) {
         'target-arrow-shape': 'triangle', 'target-arrow-color': token('--accent'),
       },
     },
+    ...Object.keys(ROLES).map((role) => ({
+      selector: `node.role-${role}`,
+      style: { 'background-color': token(`--role-${role}-bg`, token('--selected')), 'border-color': token(`--role-${role}`, token('--accent')), 'border-width': 1.5 },
+    })),
     { selector: 'node.is-muted', style: { opacity: token('--graph-muted-node-opacity', .35) } },
     { selector: 'edge.is-muted', style: { opacity: token('--graph-muted-edge-opacity', .17) } },
     {
@@ -30,10 +34,169 @@ function graphStyle(canvas) {
     },
     {
       selector: 'node.is-focused',
-      style: { 'border-width': 3, 'background-color': token('--selected-hover'), 'z-index': 2 },
+      style: { 'border-width': 4, 'z-index': 2 },
     },
     { selector: 'node.is-filtered', style: { display: 'none' } },
   ];
+}
+
+
+const base = (path) => path.split('/').at(-1);
+const folder = (path) => path.split('/').slice(0, -1).join('/');
+const files = (count) => `${count} ${plural(count, 'файл', 'файла', 'файлов')}`;
+
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+const lineText = (lines) => (lines.length === 1 ? `стр. ${lines[0]}` : `стр. ${lines.join(', ')}`);
+
+// Panel with a plain-language description of the selected file and its links.
+function createDetails(nodes, edges, roleOf, onSelect, onOpen, onClose) {
+  const panel = element('section', 'graph-details');
+  panel.hidden = true;
+  panel.setAttribute('aria-label', 'Связи выбранного файла');
+  const symbols = new Map(nodes.map(({ path, symbols: list }) => [path, list ?? []]));
+  const outgoing = new Map(nodes.map(({ path }) => [path, []]));
+  const incoming = new Map(nodes.map(({ path }) => [path, []]));
+  for (const edge of edges) {
+    outgoing.get(edge.source)?.push(edge);
+    incoming.get(edge.target)?.push(edge);
+  }
+  for (const list of [...outgoing.values(), ...incoming.values()]) {
+    list.sort((a, b) => Math.min(...a.lines) - Math.min(...b.lines));
+  }
+
+  const fileButton = (path, current = false) => {
+    const button = element('button', current ? 'graph-link is-current' : 'graph-link', base(path));
+    button.type = 'button';
+    button.title = path;
+    if (current) button.disabled = true;
+    else button.addEventListener('click', () => onSelect(path));
+    return button;
+  };
+
+  function card(title, count, lead) {
+    const block = element('div', 'graph-card');
+    const head = element('h3');
+    head.append(title);
+    if (count !== undefined) head.append(element('span', 'graph-count', String(count)));
+    block.append(head);
+    if (lead) block.append(element('p', 'graph-lead', lead));
+    return block;
+  }
+
+  function names(list) {
+    const row = element('span', 'graph-chips');
+    for (const name of list) row.append(element('code', 'graph-chip', name));
+    return row;
+  }
+
+  function usesList(uses) {
+    const list = element('ul', 'graph-uses');
+    for (const use of uses) {
+      const item = element('li');
+      const who = use.owner === '<модуль>' ? element('span', 'graph-who', 'сам модуль') : element('code', 'graph-who', `${use.owner}()`);
+      item.append(who, element('span', 'graph-verb', ' использует '), element('code', 'graph-what', use.name), element('span', 'graph-line', ` · стр. ${use.line}`));
+      list.append(item);
+    }
+    return list;
+  }
+
+  function edgeCard(edge, other, verb) {
+    const row = element('div', 'graph-edge');
+    const title = element('p', 'graph-edge-title');
+    title.append(fileButton(other), element('span', 'graph-verb', `${verb} `), names(edge.names), element('span', 'graph-line', ` · ${lineText(edge.lines)}`));
+    row.append(title);
+    if (edge.uses.length) row.append(usesList(edge.uses));
+    return row;
+  }
+
+  function render(path) {
+    panel.replaceChildren();
+    if (!path) { panel.hidden = true; return; }
+    panel.hidden = false;
+    const role = roleOf(path);
+    const out = outgoing.get(path);
+    const inn = incoming.get(path);
+    const defined = symbols.get(path) ?? [];
+
+    const head = element('header', 'graph-details-head');
+    const titles = element('div', 'graph-details-title');
+    const name = element('h2', '', base(path));
+    name.append(element('span', `graph-role role-${role}`, ROLES[role].title));
+    titles.append(name, element('p', 'graph-path', folder(path) || 'корень проекта'));
+    const actions = element('div', 'graph-details-actions');
+    const open = element('button', 'command', 'Открыть код');
+    open.type = 'button';
+    open.addEventListener('click', onOpen);
+    const close = element('button', 'command', 'Закрыть');
+    close.type = 'button';
+    close.addEventListener('click', onClose);
+    actions.append(open, close);
+    head.append(titles, actions);
+
+    const summary = element('p', 'graph-summary');
+    const parts = [];
+    parts.push(defined.length ? `определяет ${defined.length} ${plural(defined.length, 'функцию или класс', 'функции или класса', 'функций и классов')}` : 'своих функций и классов не определяет');
+    parts.push(out.length ? `использует ${files(out.length)}` : 'не использует другие файлы проекта');
+    parts.push(inn.length ? `нужен ${files(inn.length)}` : 'другие файлы его не импортируют');
+    summary.textContent = `${ROLES[role].hint} Он ${parts.join(', ')}.`;
+
+    const defines = card('Что внутри', defined.length, defined.length ? '' : 'Только код верхнего уровня, без функций и классов.');
+    if (defined.length) {
+      const list = element('ul', 'graph-symbols');
+      for (const symbol of defined) {
+        const item = element('li');
+        item.append(
+          element('span', `graph-kind kind-${symbol.kind}`, symbol.kind === 'class' ? 'класс' : 'функция'),
+          element('code', 'graph-what', symbol.kind === 'class' ? symbol.name : `${symbol.name}()`),
+          element('span', 'graph-line', ` · стр. ${symbol.line}`),
+        );
+        if (symbol.doc) item.append(element('span', 'graph-doc', symbol.doc));
+        list.append(item);
+      }
+      defines.append(list);
+    }
+
+    const takes = card('Что берёт у других', out.length, out.length ? 'Файлы, к которым обращается этот файл — в порядке импортов.' : 'Ничего: файл самодостаточен.');
+    for (const edge of out) takes.append(edgeCard(edge, edge.target, ': нужны'));
+
+    const gives = card('Кто им пользуется', inn.length, inn.length ? 'Файлы, которые импортируют этот.' : 'Его никто не импортирует: это точка входа, тест или неиспользуемый файл.');
+    for (const edge of inn) gives.append(edgeCard(edge, edge.source, ': берёт'));
+
+    const order = loadOrder(path, edges);
+    const sequence = card('Порядок загрузки', undefined,
+      order.length > 1 ? 'Python подключает файлы слева направо: сначала то, от чего зависят следующие.' : 'Файл не зависит от других файлов проекта, поэтому загружается сам по себе.');
+    if (order.length > 1) {
+      const chain = element('ol', 'graph-chain');
+      for (const item of order) {
+        const entry = element('li');
+        entry.append(fileButton(item, item === path));
+        chain.append(entry);
+      }
+      sequence.append(chain);
+    }
+    panel.append(head, summary, defines, takes, gives, sequence);
+    panel.scrollTop = 0;
+  }
+
+  return { panel, render };
+}
+
+function createKey(roles) {
+  const key = element('div', 'graph-key');
+  key.append(element('span', 'graph-key-hint', 'Нажмите на файл, чтобы увидеть, с чем он связан.'));
+  for (const role of roles) {
+    const item = element('span', 'graph-key-item');
+    item.title = ROLES[role].hint;
+    item.append(element('i', `graph-swatch role-${role}`), ROLES[role].title);
+    key.append(item);
+  }
+  return key;
 }
 
 export function renderImportGraph(view, { nodes, edges }, openFile) {
@@ -63,6 +226,17 @@ export function renderImportGraph(view, { nodes, edges }, openFile) {
   let layerPositions = layersFirst ? layeredPositions() : null;
   const importers = new Map(paths.map((path) => [path, new Set()]));
   for (const { source, target } of edges) importers.get(target).add(source);
+  const importCount = new Map(paths.map((path) => [path, new Set()]));
+  for (const { source, target } of edges) importCount.get(source).add(target);
+  const roles = new Map(paths.map((path) => [path, fileRole(path, importers.get(path).size, importCount.get(path).size)]));
+  const roleOf = (path) => roles.get(path);
+  const details = createDetails(
+    nodes, edges, roleOf, (path) => selectPath(path),
+    () => { if (selectedPath) openFile(graph.getElementById(selectedPath).data('url')); }, () => selectPath(''),
+  );
+  view.append(details.panel);
+  const key = createKey(Object.keys(ROLES).filter((role) => [...roles.values()].includes(role)));
+  view.querySelector('.graph-feedback')?.append(key);
   const weight = ({ path, rank }) => rank ?? importers.get(path).size;
   const weights = nodes.map(weight);
   const minWeight = Math.min(...weights);
@@ -75,6 +249,7 @@ export function renderImportGraph(view, { nodes, edges }, openFile) {
         const { path, file_url } = node;
         const importance = maxWeight > minWeight ? Math.sqrt((weight(node) - minWeight) / (maxWeight - minWeight)) : 0;
         return {
+          classes: `role-${roleOf(path)}`,
           data: {
             id: path, url: file_url, label: path.split('/').at(-1),
             width: 128 + importance * 44, height: 30 + importance * 32,
@@ -147,10 +322,9 @@ export function renderImportGraph(view, { nodes, edges }, openFile) {
       }
     });
 
+    details.render(path);
     if (path) {
-      const incoming = node.incomers('edge').length;
-      const outgoing = node.outgoers('edge').length;
-      status.textContent = `${path} · Входящие — ${incoming} · Исходящие — ${outgoing}`;
+      status.textContent = path;
       centerSelection();
     } else {
       status.textContent = filtering && !matches.size ? 'Файлы не найдены.' : '';
@@ -229,6 +403,8 @@ export function renderImportGraph(view, { nodes, edges }, openFile) {
   });
   observer.observe(canvas);
   return () => {
+    details.panel.remove();
+    key.remove();
     listeners.abort();
     observer.disconnect();
     themeObserver.disconnect();

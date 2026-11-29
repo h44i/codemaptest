@@ -1,6 +1,6 @@
 import ast
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
 from codemap.repository import SourceFile
@@ -11,10 +11,73 @@ type ModuleIndex = dict[ModuleName, str]
 
 
 @dataclass(frozen=True)
+class Use:
+    owner: str
+    name: str
+    line: int
+
+
+@dataclass(frozen=True)
 class ImportEdge:
     source: str
     target: str
     lines: list[int]
+    # Details for the graph panel; they do not take part in equality.
+    names: list[str] = field(default_factory=list, compare=False)
+    uses: list[Use] = field(default_factory=list, compare=False)
+
+
+@dataclass(frozen=True)
+class Symbol:
+    name: str
+    kind: str
+    line: int
+    doc: str = ""
+
+
+MODULE_OWNER = "<модуль>"
+MAX_USES_PER_EDGE = 30
+MAX_SYMBOLS_PER_FILE = 60
+
+
+def top_level_symbols(file: SourceFile) -> list[Symbol]:
+    try:
+        tree = ast.parse(file.text)
+    except (SyntaxError, RecursionError):
+        return []
+    symbols = []
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            kind = "class" if isinstance(node, ast.ClassDef) else "function"
+            doc = (ast.get_docstring(node) or "").strip().split("\n")[0][:120]
+            symbols.append(Symbol(node.name, kind, node.lineno, doc))
+    return symbols[:MAX_SYMBOLS_PER_FILE]
+
+
+def collect_uses(tree: ast.Module, bindings: dict[str, tuple[str, str | None]]) -> dict[str, list[Use]]:
+    """Find where imported names are used, grouped by the file they come from.
+
+    bindings maps a local name to (target path, original name); original is None
+    for `import module`, where the used member is the attribute after the name.
+    """
+    found: dict[str, set[Use]] = defaultdict(set)
+    for node in tree.body:
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            continue
+        owner = node.name if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) else MODULE_OWNER
+        for item in ast.walk(node):
+            if isinstance(item, ast.Name) and isinstance(item.ctx, ast.Load) and item.id in bindings:
+                target, original = bindings[item.id]
+                if original is not None:
+                    found[target].add(Use(owner, original, item.lineno))
+            elif isinstance(item, ast.Attribute) and isinstance(item.value, ast.Name) and item.value.id in bindings:
+                target, original = bindings[item.value.id]
+                if original is None:
+                    found[target].add(Use(owner, item.attr, item.lineno))
+    return {
+        target: sorted(uses, key=lambda use: (use.line, use.owner, use.name))[:MAX_USES_PER_EDGE]
+        for target, uses in found.items()
+    }
 
 
 def pagerank(outgoing: dict[str, set[str]]) -> dict[str, float]:
@@ -77,6 +140,8 @@ def import_edges(files: list[SourceFile]) -> list[ImportEdge]:
     src_modules = {} if "src/__init__.py" in paths else module_index(paths, "src/")
     absolute_indexes = (root_modules, src_modules)
     edges: dict[tuple[str, str], set[int]] = defaultdict(set)
+    imported: dict[tuple[str, str], set[str]] = defaultdict(set)
+    uses: dict[tuple[str, str], list[Use]] = {}
 
     for file in files:
         try:
@@ -86,6 +151,7 @@ def import_edges(files: list[SourceFile]) -> list[ImportEdge]:
         in_src = bool(src_modules) and file.path.startswith("src/")
         relative_path = file.path.removeprefix("src/") if in_src else file.path
         package = PurePosixPath(relative_path).parts[:-1]
+        bindings: dict[str, tuple[str, str | None]] = {}
         for statement in ast.walk(tree):
             if isinstance(statement, ast.Import):
                 matches = (
@@ -107,11 +173,23 @@ def import_edges(files: list[SourceFile]) -> list[ImportEdge]:
             else:
                 continue
 
-            for candidates in matches:
+            for alias, candidates in zip(statement.names, matches):
                 candidates.discard(None)
                 if len(candidates) == 1:
                     target = candidates.pop()
                     if target != file.path:
                         edges[file.path, target].add(statement.lineno)
+                        imported[file.path, target].add(alias.name)
+                        if isinstance(statement, ast.Import):
+                            if alias.asname or "." not in alias.name:
+                                bindings[alias.asname or alias.name] = (target, None)
+                        elif alias.name != "*":
+                            submodule = PurePosixPath(target).stem == alias.name
+                            bindings[alias.asname or alias.name] = (target, None if submodule else alias.name)
+        for target, found in collect_uses(tree, bindings).items():
+            uses[file.path, target] = found
 
-    return [ImportEdge(source, target, sorted(lines)) for (source, target), lines in sorted(edges.items())]
+    return [
+        ImportEdge(source, target, sorted(lines), sorted(imported[source, target]), uses.get((source, target), []))
+        for (source, target), lines in sorted(edges.items())
+    ]

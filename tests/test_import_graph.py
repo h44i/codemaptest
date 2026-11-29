@@ -54,7 +54,7 @@ class ImportGraphTest(unittest.TestCase):
         ranks = {node["path"]: node["rank"] for node in data["nodes"]}
         self.assertGreater(ranks["demo.py"], ranks["tools/runner #1.py"])
         self.assertAlmostEqual(sum(ranks.values()), 1)
-        self.assertEqual(data["edges"], [{"source": "tools/runner #1.py", "target": "demo.py", "lines": [2]}])
+        self.assertEqual(data["edges"], [{"source": "tools/runner #1.py", "target": "demo.py", "lines": [2], "names": ["demo"], "uses": []}])
         url = data["nodes"][-1]["file_url"]
         self.assertEqual(parse_qs(urlsplit(url).query), {
             "file": ["tools/runner #1.py"], "repository": [snapshot["repository"]], "sha": [snapshot["sha"]],
@@ -64,3 +64,51 @@ class ImportGraphTest(unittest.TestCase):
         storage.save_snapshot(database, snapshot["repository"], "2" * 40, files)
         self.assertEqual(client.get("/map/import-graph", params=snapshot).status_code, 409)
         self.assertEqual(client.get(url).status_code, 409)
+
+
+class ImportDetailsTest(unittest.TestCase):
+    def files(self):
+        return [
+            repository.SourceFile("pkg/__init__.py", ""),
+            repository.SourceFile("pkg/parsers.py", '"""Parsers."""\n\n\ndef parse_file(path):\n    """Read a file."""\n    return path\n\n\nclass Reader:\n    pass\n'),
+            repository.SourceFile("pkg/report.py", "def render(rows):\n    return rows\n"),
+            repository.SourceFile(
+                "pkg/main.py",
+                "from pkg.parsers import parse_file, Reader as R\n"
+                "from pkg import report\n\n\n"
+                "def main(path):\n"
+                "    rows = parse_file(path)\n"
+                "    R()\n"
+                "    return report.render(rows)\n\n\n"
+                "TOP = parse_file\n",
+            ),
+        ]
+
+    def edge(self, target):
+        edges = dependencies.import_edges(self.files())
+        return next(edge for edge in edges if edge.source == "pkg/main.py" and edge.target == target)
+
+    def test_edge_lists_imported_names(self):
+        self.assertEqual(self.edge("pkg/parsers.py").names, ["Reader", "parse_file"])
+        self.assertEqual(self.edge("pkg/report.py").names, ["report"])
+
+    def test_edge_records_which_function_uses_which_name_in_line_order(self):
+        uses = [(use.owner, use.name, use.line) for use in self.edge("pkg/parsers.py").uses]
+        self.assertEqual(uses, [("main", "parse_file", 6), ("main", "Reader", 7), ("<модуль>", "parse_file", 11)])
+
+    def test_module_attribute_access_is_recorded_as_member_use(self):
+        uses = [(use.owner, use.name) for use in self.edge("pkg/report.py").uses]
+        self.assertEqual(uses, [("main", "render")])
+
+    def test_edges_with_details_still_compare_equal_without_them(self):
+        self.assertEqual(self.edge("pkg/report.py"), dependencies.ImportEdge("pkg/main.py", "pkg/report.py", [2]))
+
+    def test_top_level_symbols_have_kind_line_and_first_doc_line(self):
+        symbols = dependencies.top_level_symbols(self.files()[1])
+        self.assertEqual(
+            [(s.name, s.kind, s.line, s.doc) for s in symbols],
+            [("parse_file", "function", 4, "Read a file."), ("Reader", "class", 9, "")],
+        )
+
+    def test_broken_file_has_no_symbols(self):
+        self.assertEqual(dependencies.top_level_symbols(repository.SourceFile("bad.py", "def (:\n")), [])
