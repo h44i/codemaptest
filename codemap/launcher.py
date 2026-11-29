@@ -1,7 +1,6 @@
 """Портативный запуск CodeMap: ключ API, данные рядом с программой, встроенный Git и браузер."""
 import argparse
 import os
-import shutil
 import socket
 import subprocess
 import sys
@@ -119,6 +118,22 @@ def use_bundled_git(root: Path) -> None:
         os.environ.setdefault("CODEMAP_GIT_CAINFO", str(bundle))
 
 
+def git_works() -> bool:
+    """Git должен не только существовать: на macOS без Command Line Tools /usr/bin/git лишь предлагает установку."""
+    try:
+        return subprocess.run(["git", "--version"], capture_output=True, timeout=20).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def git_help() -> str:
+    if sys.platform == "darwin":
+        return "Установите Git: выполните в Терминале команду xcode-select --install и перезапустите программу."
+    if sys.platform.startswith("linux"):
+        return "Установите Git: sudo apt install git (Debian/Ubuntu) или sudo dnf install git (Fedora)."
+    return "Установите Git с https://git-scm.com/download/win или положите папку git рядом с программой."
+
+
 def free_port(preferred: int = PREFERRED_PORT) -> int:
     for port in (preferred, 0):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
@@ -198,6 +213,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="CodeMap", description="CodeMap — изучение Python-репозиториев GitHub")
     parser.add_argument("--set-key", action="store_true", help="ввести ключ API заново")
     parser.add_argument("--no-browser", action="store_true", help="не открывать браузер автоматически")
+    parser.add_argument(
+        "--port", type=int, default=PREFERRED_PORT, help=f"предпочтительный порт (по умолчанию {PREFERRED_PORT})",
+    )
     parser.add_argument("--self-check", action="store_true", help="проверить сборку и выйти")
     arguments = parser.parse_args(argv)
 
@@ -215,17 +233,17 @@ def main(argv: list[str] | None = None) -> int:
         prompt_for_key(settings)
     if not os.environ.get(KEY_NAME):
         print(f"\nКлюч API не задан: вопросы и ИИ-карта будут недоступны. Добавьте его в {settings} и перезапустите.")
-    if shutil.which("git") is None:
-        print("\nGit не найден: импорт репозиториев не заработает. Установите Git или положите папку git рядом.")
+    if not git_works():
+        print(f"\nGit не найден или не работает: импорт репозиториев не заработает. {git_help()}")
 
     import uvicorn
 
     from codemap.app import create_app
 
-    port = free_port()
+    port = free_port(arguments.port)
     url = f"http://127.0.0.1:{port}/"
     application = create_app(root / "data" / "codemap.sqlite3")
-    print(f"\nCodeMap запущен: {url}\nЧтобы остановить, закройте это окно или нажмите Ctrl+C.\n")
+    print(f"\nCodeMap запущен: {url}\nЧтобы остановить, закройте это окно или нажмите Ctrl+C.\n", flush=True)
     if not arguments.no_browser:
         open_browser_when_ready(url, port)
     uvicorn.run(application, host="127.0.0.1", port=port, log_level="warning")

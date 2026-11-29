@@ -1,5 +1,6 @@
 import os
 import socket
+import subprocess
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -136,6 +137,23 @@ class BundledGitTests(unittest.TestCase):
         with TemporaryDirectory() as temporary, patch.dict(os.environ, {"PATH": "/usr/bin"}):
             launcher.use_bundled_git(Path(temporary))
             self.assertEqual(os.environ["PATH"], "/usr/bin")
+
+
+class GitAvailabilityTests(unittest.TestCase):
+    def test_nonzero_exit_means_git_is_unusable(self):
+        # macOS without Command Line Tools: /usr/bin/git exists but exits with an error.
+        failed = subprocess.CompletedProcess(["git"], 1)
+        with patch("codemap.launcher.subprocess.run", return_value=failed):
+            self.assertFalse(launcher.git_works())
+        with patch("codemap.launcher.subprocess.run", side_effect=FileNotFoundError):
+            self.assertFalse(launcher.git_works())
+        with patch("codemap.launcher.subprocess.run", return_value=subprocess.CompletedProcess(["git"], 0)):
+            self.assertTrue(launcher.git_works())
+
+    def test_help_names_the_right_installer_per_platform(self):
+        for platform, fragment in (("darwin", "xcode-select"), ("linux", "apt install git"), ("win32", "git-scm.com")):
+            with self.subTest(platform=platform), patch.object(launcher.sys, "platform", platform):
+                self.assertIn(fragment, launcher.git_help())
 
 
 class PortableMessageTests(unittest.TestCase):

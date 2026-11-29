@@ -29,13 +29,30 @@ CodeMap помогает разобраться в незнакомом Python-�
 
 ## Запуск
 
-### Портативная версия для Windows (без установки)
+### Портативная версия (Windows, Linux, macOS)
 
-Скачайте `CodeMap-portable-windows.zip` из [Releases](../../releases) или из артефактов workflow «Portable build (Windows)», распакуйте и запустите `CodeMap.exe`. Python, Git и Docker не нужны: Git встроен в архив. При первом запуске вставьте ключ API [DeepSeek](https://platform.deepseek.com/api_keys), браузер откроется сам. Ключ, база снимков и настройки лежат рядом с программой в `settings.env` и `data\`. Сменить ключ можно правкой `settings.env` или командой `CodeMap.exe --set-key`.
+Откройте вкладку Actions, запустите workflow «Portable build» (Run workflow) и скачайте архив своей системы из раздела Artifacts. При публикации тега `v*` архивы прикрепляются к релизу.
+
+| Система | Архив | Запуск |
+|---|---|---|
+| Windows | `CodeMap-portable-windows.zip` | распаковать, запустить `CodeMap.exe` (Git встроен) |
+| Linux (x86-64) | `CodeMap-portable-linux.tar.gz` | `tar -xzf ...`, затем `./CodeMap` в терминале |
+| macOS (Apple Silicon) | `CodeMap-portable-macos.zip` | распаковать, дважды щёлкнуть `start-codemap.command` |
+
+На Linux и macOS нужен установленный Git (`sudo apt install git` или `xcode-select --install`). Программа не подписана цифровой подписью, поэтому Windows SmartScreen и macOS Gatekeeper предупреждают при первом запуске: подробности в файле `ЧИТАЙ-МЕНЯ.txt` внутри архива. Сборки для Mac с процессором Intel нет: на них запускайте из исходников.
+
+При первом запуске вставьте ключ API [DeepSeek](https://platform.deepseek.com/api_keys), браузер откроется сам. Ключ, база снимков и настройки лежат рядом с программой в `settings.env` и `data`. Сменить ключ можно правкой `settings.env` или флагом `--set-key`.
 
 Модель по умолчанию `deepseek-flash`. Другая модель или любой OpenAI-совместимый провайдер задаются в `settings.env`: `CODEMAP_LLM_BASE_URL`, `CODEMAP_LLM_MODEL`. Смысловой поиск в этом режиме отключён, поиск идёт по словам.
 
-Собрать архив самостоятельно: запустите workflow `Portable build (Windows)` вручную или отправьте тег `v*`. Локально: `pip install pyinstaller` и `pyinstaller codemap.spec`.
+**Из исходников на любой системе** (Python 3.12 и Git):
+
+```bash
+pip install -r requirements.txt
+python run_codemap.py
+```
+
+Лаунчер так же спросит ключ и откроет браузер. Локально собрать архив можно командой `pip install pyinstaller && pyinstaller codemap.spec`.
 
 ### Docker Compose
 
