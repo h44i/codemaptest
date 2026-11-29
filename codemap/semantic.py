@@ -51,7 +51,7 @@ class EmbeddingModel:
         except ValueError as error:
             raise EmbeddingUnavailable("Для поиска укажите локальный адрес Ollama в CODEMAP_OLLAMA_URL.") from error
 
-    def request_json(self, path: str, deadline: float, payload: dict | None = None):
+    def request_json(self, path: str, deadline: float, payload: dict | None = None) -> object:
         timeout = deadline - monotonic()
         if timeout <= 0:
             raise EmbeddingUnavailable("Семантический поиск не уложился в отведённое время.")
@@ -99,7 +99,7 @@ class EmbeddingModel:
         return [normalize(vector) for vector in vectors]
 
 
-def normalize(vector) -> array:
+def normalize(vector: object) -> array:
     try:
         if not isinstance(vector, list) or not 1 <= len(vector) <= MAX_DIMENSIONS:
             raise ValueError

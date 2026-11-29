@@ -1,0 +1,24 @@
+{
+  "repository": "xxkliff/codemap",
+  "sha": "a1c124120636c8eb61e083340ebd4d36d5efe794",
+  "cases": [
+    {"id": "parse-count", "query": "parse_count", "ranges": [["tests/fixture/src/sample/limits.py", 1, 5]]},
+    {"id": "citation-bounds", "query": "Where are citation ranges outside their chunks rejected?", "ranges": [["codemap/app.py", 126, 131]]},
+    {"id": "ranking", "query": "Where does bm25 rank source chunks?", "ranges": [["codemap/storage.py", 204, 210]]},
+    {"id": "overlap", "query": "How are source chunks made to overlap every 24 lines?", "ranges": [["codemap/storage.py", 77, 84]]},
+    {"id": "camelcase", "query": "Where are camel case identifiers split before indexing?", "ranges": [["codemap/storage.py", 68, 71]]},
+    {"id": "source-link", "query": "What adds the commit SHA and line anchors to a GitHub source link?", "ranges": [["codemap/repository.py", 59, 64], ["codemap/app.py", 140, 150]]},
+    {"id": "model-default", "query": "What default Ollama model is sent to the chat endpoint?", "ranges": [["codemap/qa.py", 157, 158]]},
+    {"id": "path-with-space", "query": "Find the import example with a space and a hash sign in its path.", "ranges": [["tests/fixture/src/sample/report #1.py", 1, 1]]},
+    {"id": "numeric-sign", "query": "Где число из входной строки проверяют на знак?", "ranges": [["tests/fixture/src/sample/limits.py", 2, 5]]},
+    {"id": "import-size", "query": "Когда загрузка слишком большого проекта прерывается?", "ranges": [["codemap/repository.py", 159, 162]]},
+    {"id": "empty-url", "query": "Где отбрасывают пустую ссылку на проект?", "ranges": [["codemap/repository.py", 34, 38]]},
+    {"id": "stale-snapshot", "query": "Как приложение определяет, что пользователь открыл устаревший снимок?", "ranges": [["codemap/storage.py", 142, 145], ["codemap/app.py", 157, 160]]},
+    {"id": "invalid-python", "query": "Где пропускается неразбираемый синтаксис при построении графа?", "ranges": [["codemap/dependencies.py", 57, 61]]},
+    {"id": "relative-imports", "query": "Как проект учитывает относительные импорты пакетов?", "ranges": [["codemap/dependencies.py", 74, 78]]},
+    {"id": "history-without-answer", "query": "Сохраняется ли вопрос, если по нему нет подтверждённого ответа?", "ranges": [["codemap/app.py", 169, 179]]},
+    {"id": "encoding", "query": "Где проверяется кодировка исходников Python?", "ranges": [["codemap/repository.py", 177, 185]]},
+    {"id": "git-prompts", "query": "Что мешает Git спрашивать пароль у пользователя?", "ranges": [["codemap/repository.py", 70, 77]]},
+    {"id": "retrieval-limit", "query": "Как ограничивается число фрагментов, передаваемых при поиске?", "ranges": [["codemap/storage.py", 214, 220]]}
+  ]
+}

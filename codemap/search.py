@@ -2,7 +2,8 @@ from pathlib import Path
 from typing import Literal
 
 from codemap import qa, storage
-from codemap.semantic import EmbeddingUnavailable, semantic_search
+from codemap.semantic import EmbeddingUnavailable as EmbeddingUnavailable
+from codemap.semantic import semantic_search
 
 
 SearchMode = Literal["text", "semantic"]
