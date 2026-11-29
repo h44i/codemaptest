@@ -1078,3 +1078,115 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .search-also code { color: var(--ink); }
 .model-thorough { display: grid; grid-template-columns: auto 1fr; column-gap: .5rem; padding-block-start: .5rem; border-block-start: 1px solid var(--line); cursor: pointer; }
 .model-thorough input { grid-row: span 2; margin-block-start: .2rem; }
+
+/* ===== Оформление: мягкая глубина, бренд, плавные состояния ===== */
+:root {
+  --shadow-sm: 0 1px 2px #26282410, 0 1px 1px #2628240a;
+  --shadow-md: 0 6px 20px #2628241a, 0 2px 6px #26282410;
+  --ease: cubic-bezier(.2, .7, .2, 1);
+}
+:root[data-theme='dark'] {
+  --shadow-sm: 0 1px 2px #0005;
+  --shadow-md: 0 8px 24px #0007, 0 2px 6px #0005;
+}
+
+.repository-panel, .panel-heading {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--toolbar) 70%, var(--surface)), var(--toolbar));
+}
+.repository-panel { box-shadow: 0 1px 0 var(--line), var(--shadow-sm); position: relative; z-index: 4; }
+
+/* бренд: знак графа + слово */
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: .4375rem;
+  color: var(--accent);
+  letter-spacing: .01em;
+}
+.brand::before {
+  content: "";
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  border-radius: .375rem;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='white' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='M5.5 6.5 10 14M14.5 6.5 10 14M5.5 6.5h9'/%3E%3Ccircle cx='5.5' cy='6.5' r='1.7' fill='white'/%3E%3Ccircle cx='14.5' cy='6.5' r='1.7' fill='white'/%3E%3Ccircle cx='10' cy='14' r='1.7' fill='white'/%3E%3C/svg%3E") center / 100% no-repeat,
+    linear-gradient(135deg, #4a8a76, #2f5a4d);
+  box-shadow: var(--shadow-sm);
+}
+:root[data-theme='dark'] .brand::before { background-color: #2f5a4d; }
+
+/* кнопки и вкладки */
+.command, .commit-static, .import-button, .tree-row {
+  transition: background-color .15s var(--ease), color .15s var(--ease), border-color .15s var(--ease), box-shadow .15s var(--ease), transform .1s var(--ease);
+}
+.command { border-radius: .4375rem; }
+.command:is([aria-selected='true'], [aria-pressed='true']) {
+  color: var(--selected-ink);
+  background: var(--selected);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.command[role='tab'][aria-selected='true'] { font-weight: 650; }
+.command:active { transform: translateY(1px); }
+.import-button {
+  border-radius: .5rem;
+  box-shadow: var(--shadow-sm);
+}
+.import-button:hover:not(:disabled, [aria-disabled='true']) { box-shadow: var(--shadow-md); }
+
+/* поля ввода */
+input:not([type='checkbox']):not([type='radio']), select, textarea {
+  border-radius: .5rem;
+  transition: border-color .15s var(--ease), box-shadow .15s var(--ease), background-color .15s var(--ease);
+}
+input:not([type='checkbox']):not([type='radio']):focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+/* дерево файлов */
+.tree-row { border-radius: .4375rem; }
+.tree-row[aria-selected='true'], .tree-row[aria-current='true'] {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+/* всплывающие окна и карточки */
+.graph-help-popover, .repository-switch .import-panel, .model-menu, .graph-key {
+  border-radius: .75rem;
+  box-shadow: var(--shadow-md);
+}
+.question-entry, .search-result, .insight-card {
+  border-radius: .625rem;
+  transition: box-shadow .15s var(--ease), border-color .15s var(--ease);
+}
+.question-entry:hover, .search-result:hover { box-shadow: var(--shadow-sm); }
+
+/* форма вопроса внизу правой панели */
+.question-form, .search-form {
+  background: color-mix(in srgb, var(--toolbar) 60%, var(--surface));
+  box-shadow: 0 -1px 0 var(--line), 0 -6px 14px -10px #26282430;
+}
+.search-form { box-shadow: 0 1px 0 var(--line), 0 6px 14px -10px #26282430; }
+
+/* граф: мягкая точечная сетка вместо пустоты */
+.graph-frame {
+  background-image: radial-gradient(color-mix(in srgb, var(--control-line) 28%, transparent) 1px, transparent 1.2px);
+  background-size: 18px 18px;
+}
+.graph-dock { box-shadow: 0 -8px 24px -12px #26282440; }
+
+/* тонкие полосы прокрутки */
+* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--control-line) 55%, transparent) transparent; }
+
+/* пустые состояния */
+.history-status:not(:empty) {
+  padding: 1.25rem 1rem;
+  border: 1px dashed var(--line);
+  border-radius: .75rem;
+  text-align: center;
+  color: var(--muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: .01ms !important; }
+}
