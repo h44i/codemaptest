@@ -30,6 +30,8 @@ class ModelSearchExpansionTest(unittest.TestCase):
             "CODEMAP_LLM_PROVIDER": "", "CODEMAP_PLANNING": "", "CODEMAP_PORTABLE": "",
         }))
         self.addCleanup(qa.choose_provider, None)
+        self.addCleanup(qa.choose_thorough, "local", None)
+        self.addCleanup(qa.choose_thorough, "cloud", None)
         self.database = Path(self.enterContext(TemporaryDirectory())) / "expansion.sqlite3"
         self.client = self.enterContext(TestClient(create_app(self.database)))
         storage.save_snapshot(self.database, **SNAPSHOT, files=FILES)

@@ -32,6 +32,8 @@ def local_body(result):
 class ProviderSelectionTest(unittest.TestCase):
     def setUp(self):
         self.addCleanup(qa.choose_provider, None)
+        self.addCleanup(qa.choose_thorough, "local", None)
+        self.addCleanup(qa.choose_thorough, "cloud", None)
         qa.choose_provider(None)
 
     def test_without_a_choice_the_key_decides(self):
@@ -61,6 +63,8 @@ class SwitchableModelTest(unittest.TestCase):
             "CODEMAP_OLLAMA_URL": "http://ollama.test", "CODEMAP_OLLAMA_MODEL": "tiny:1b", "CODEMAP_PORTABLE": "",
         }))
         self.addCleanup(qa.choose_provider, None)
+        self.addCleanup(qa.choose_thorough, "local", None)
+        self.addCleanup(qa.choose_thorough, "cloud", None)
         self.database = Path(self.enterContext(TemporaryDirectory())) / "provider.sqlite3"
         self.client = self.enterContext(TestClient(create_app(self.database)))
         storage.save_snapshot(self.database, **SNAPSHOT, files=FILES)
@@ -102,6 +106,7 @@ class SwitchableModelTest(unittest.TestCase):
         for name, marker in (("cloud", "/chat/completions"), ("local", "/api/chat")):
             with self.subTest(provider=name):
                 self.switch(name)
+                self.client.put("/llm", json={"thorough": True})
                 self.endpoints.clear()
                 self.prompts.clear()
                 with closing(storage.connect(self.database)) as connection, connection:
@@ -119,6 +124,34 @@ class SwitchableModelTest(unittest.TestCase):
                 self.assertTrue(any("files" in prompt for prompt in self.prompts))
                 self.assertTrue(any("history" in prompt for prompt in self.prompts))
                 self.assertTrue(any("code" in prompt for prompt in self.prompts))
+
+    def test_local_model_is_light_by_default_and_thorough_on_request(self):
+        self.switch("local")
+        self.assertFalse(qa.thorough())
+        self.assertFalse(qa.planning_enabled())
+        self.assertFalse(qa.detailed_answers())
+        self.assertTrue(self.client.put("/llm", json={"thorough": True}).json()["thorough"])
+        self.assertTrue(qa.planning_enabled() and qa.detailed_answers())
+        self.switch("cloud")
+        self.assertTrue(qa.thorough())
+
+    def test_light_local_answer_makes_one_model_call_and_keeps_the_model_loaded(self):
+        self.switch("local")
+        self.endpoints.clear()
+        self.prompts.clear()
+        self.assertIn("AppError", self.ask().json()["answer"])
+        chat = [url for url in self.endpoints if url.endswith("/api/chat")]
+        self.assertLessEqual(len(chat), 1)
+        sent = json.loads(self.transport.call_args_list[-1].args[0].data)
+        self.assertEqual(sent["keep_alive"], "30m")
+
+    def test_thorough_choice_is_saved_per_model(self):
+        self.switch("local")
+        self.client.put("/llm", json={"thorough": True})
+        self.assertEqual(storage.app_setting(self.database, "llm_thorough_local"), "1")
+        qa.choose_thorough("local", None)
+        with TestClient(create_app(self.database)):
+            self.assertTrue(qa.thorough())
 
     def test_choice_is_saved_and_survives_a_restart(self):
         self.switch("local")

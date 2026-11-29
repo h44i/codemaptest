@@ -221,6 +221,21 @@ def provider() -> str:
     return "cloud" if llm_api_key() else "local"
 
 
+_thorough: dict[str, bool | None] = {"cloud": None, "local": None}
+
+
+def choose_thorough(name: str, value: bool | None) -> None:
+    """Подробный режим для модели name; None возвращает значение по умолчанию (облако: да, локальная: нет)."""
+    if name in _thorough:
+        _thorough[name] = value
+
+
+def thorough() -> bool:
+    """Подробный режим: планирование поиска и длинные ответы с памятью диалога. Для локальной модели он медленный."""
+    choice = _thorough[provider()]
+    return choice if choice is not None else provider() == "cloud"
+
+
 def provider_problem() -> str | None:
     """Чего не хватает выбранной модели, если это можно понять без запроса к ней."""
     if provider() == "cloud" and not llm_api_key():
@@ -258,6 +273,7 @@ def provider_status() -> dict:
     cloud_ready = bool(llm_api_key())
     return {
         "active": provider(),
+        "thorough": thorough(),
         "providers": [
             {"id": "cloud", "title": "Облачная модель", "model": cloud_model(), "ready": cloud_ready,
              "detail": f"Модель {cloud_model()}." if cloud_ready else "Ключ API не задан (CODEMAP_LLM_API_KEY в settings.env)."},
@@ -267,8 +283,9 @@ def provider_status() -> dict:
 
 
 def detailed_answers() -> bool:
-    """Подробные ответы с памятью диалога у любой модели; CODEMAP_ANSWER_STYLE=short включает короткие."""
-    return os.getenv("CODEMAP_ANSWER_STYLE", "").strip().lower() != "short"
+    """Подробные ответы с памятью диалога; CODEMAP_ANSWER_STYLE=short|detailed переопределяет режим."""
+    style = os.getenv("CODEMAP_ANSWER_STYLE", "").strip().lower()
+    return thorough() if style not in {"short", "detailed"} else style == "detailed"
 
 
 def ask_ollama(
@@ -327,6 +344,8 @@ def request_ollama(
         "model": local_model(),
         "stream": False,
         "think": False,
+        # Keep the model in memory between requests: loading it again is the slowest part of a local answer.
+        "keep_alive": os.getenv("CODEMAP_OLLAMA_KEEP_ALIVE", "").strip() or "30m",
         "format": schema.model_json_schema(),
         "options": {"temperature": 0, "num_ctx": context_length, "num_predict": output_length},
         "messages": [
@@ -467,8 +486,9 @@ def explain_file(
 
 
 def planning_enabled() -> bool:
-    """Планирование поиска (какие файлы и слова искать) работает с любой моделью; CODEMAP_PLANNING=0 отключает его."""
-    return os.getenv("CODEMAP_PLANNING", "").strip().lower() not in {"0", "false", "no"}
+    """Планирование поиска (какие файлы и слова искать) работает с любой моделью; CODEMAP_PLANNING=0|1 переопределяет режим."""
+    setting = os.getenv("CODEMAP_PLANNING", "").strip().lower()
+    return thorough() if not setting else setting not in {"0", "false", "no"}
 
 
 def plan_search(

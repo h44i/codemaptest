@@ -46,6 +46,12 @@ export function ModelSwitch({ url }) {
         <span className="model-name">{item.title} <code>{item.model}</code></span>
         <span className="model-detail">{item.ready ? 'Готова. ' : 'Не готова. '}{item.detail}</span>
       </label>)}
+      {status && <label className="model-thorough">
+        <input type="checkbox" checked={status.thorough} disabled={busy}
+          onChange={(event) => load('PUT', { thorough: event.target.checked })} />
+        <span className="model-name">Подробный режим</span>
+        <span className="model-detail">Планирование поиска и длинные ответы с памятью диалога. Точнее, но на локальной модели заметно медленнее.</span>
+      </label>}
       {error && <p className="error" role="alert">{error}</p>}
     </div>
   </div>;

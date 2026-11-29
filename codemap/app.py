@@ -126,7 +126,8 @@ class ImportGraphResponse(BaseModel):
 
 
 class ProviderChoice(BaseModel):
-    provider: Literal["cloud", "local", "auto"]
+    provider: Literal["cloud", "local", "auto"] | None = None
+    thorough: bool | None = None
 
 
 class FileInsightResponse(BaseModel):
@@ -400,6 +401,9 @@ def create_app(database: Path = DEFAULT_DATABASE) -> FastAPI:
     async def lifespan(application: FastAPI):
         await run_in_threadpool(storage.initialize, database)
         qa.choose_provider(await run_in_threadpool(storage.app_setting, database, "llm_provider"))
+        for name in qa.PROVIDERS:
+            saved = await run_in_threadpool(storage.app_setting, database, f"llm_thorough_{name}")
+            qa.choose_thorough(name, None if saved is None else saved == "1")
         jobs = application.state.import_jobs = import_jobs.ImportJobs(database)
         try:
             yield
@@ -644,9 +648,16 @@ def create_app(database: Path = DEFAULT_DATABASE) -> FastAPI:
     @app.put("/llm")
     def set_llm_provider(choice: ProviderChoice, response: Response) -> dict:
         response.headers["Cache-Control"] = "no-store"
-        qa.choose_provider(choice.provider)
+        saved = {}
+        if choice.provider is not None:
+            qa.choose_provider(choice.provider)
+            saved["llm_provider"] = choice.provider
+        if choice.thorough is not None:
+            qa.choose_thorough(qa.provider(), choice.thorough)
+            saved[f"llm_thorough_{qa.provider()}"] = "1" if choice.thorough else "0"
         try:
-            storage.save_app_setting(database, "llm_provider", choice.provider)
+            for name, value in saved.items():
+                storage.save_app_setting(database, name, value)
         except sqlite3.Error:
             pass  # the choice still applies until the program is restarted
         return qa.provider_status()
