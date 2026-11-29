@@ -12,6 +12,7 @@ from codemap import repository, search, storage
 
 DATASET = Path(__file__).with_name("search_cases.json")
 CUTOFFS = (1, 5, 8)
+MODES = ("text", "semantic", "hybrid", "graph")
 
 
 def covers(chunk: storage.SearchChunk, target: storage.SourceRange) -> bool:
@@ -57,7 +58,7 @@ def evaluate(database: Path, name: str, sha: str, cases: list[dict], mode: searc
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Evaluate CodeMap retrieval against a pinned local Git snapshot.")
-    parser.add_argument("--mode", choices=("text", "semantic", "both"), default="both")
+    parser.add_argument("--mode", choices=(*MODES, "both", "all"), default="both")
     args = parser.parse_args()
     dataset = json.loads(DATASET.read_text(encoding="utf-8"))
     name, sha, cases = dataset["repository"], dataset["sha"], dataset["cases"]
@@ -68,18 +69,20 @@ def main() -> int:
         parser.error(f"Git object {sha} is required locally. Use a CodeMap checkout that contains that commit.")
 
     with TemporaryDirectory(prefix="codemap-search-eval-") as temporary:
-        database = Path(temporary) / "search.sqlite3"
-        storage.initialize(database)
-        storage.save_snapshot(database, name, sha, sources)
-        chunks = storage.all_search_chunks(database, name, sha)
-        for case in cases:
-            for raw_target in case["ranges"]:
-                target = storage.SourceRange(*raw_target)
-                if not any(covers(chunk, target) for chunk in chunks):
-                    parser.error(f"Unreachable expected range in {case['id']}: {target}")
-
-        modes = ("text", "semantic") if args.mode == "both" else (args.mode,)
-        results = {mode: evaluate(database, name, sha, cases, mode) for mode in modes}
+        modes = {"all": MODES, "both": MODES[:2]}.get(args.mode, (args.mode,))
+        results = {}
+        for mode in modes:
+            # Measure the first vector index build for each mode independently.
+            database = Path(temporary) / f"{mode}.sqlite3"
+            storage.initialize(database)
+            storage.save_snapshot(database, name, sha, sources)
+            chunks = storage.all_search_chunks(database, name, sha)
+            for case in cases:
+                for raw_target in case["ranges"]:
+                    target = storage.SourceRange(*raw_target)
+                    if not any(covers(chunk, target) for chunk in chunks):
+                        parser.error(f"Unreachable expected range in {case['id']}: {target}")
+            results[mode] = evaluate(database, name, sha, cases, mode)
 
     print(json.dumps({
         "repository": name,
@@ -89,7 +92,7 @@ def main() -> int:
         "queries": len(cases),
         "results": results,
     }, indent=2))
-    return int(args.mode == "semantic" and results["semantic"]["status"] != "ok")
+    return int(args.mode in MODES and results[args.mode]["status"] != "ok")
 
 
 if __name__ == "__main__":

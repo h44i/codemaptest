@@ -1,0 +1,46 @@
+{
+  "snapshots": [
+    {
+      "repository": "xxkliff/codemap",
+      "sha": "a1c124120636c8eb61e083340ebd4d36d5efe794",
+      "cases": [
+        {
+          "id": "parse-count-bounds",
+          "question": "Что возвращает parse_count для строки '0' и что происходит со строкой '-1'?",
+          "answer_criteria": "Для '0' результат равен 0. После преобразования '-1' в целое отрицательное значение вызывает ValueError.",
+          "ranges": [["tests/fixture/src/sample/limits.py", 2, 5]]
+        },
+        {
+          "id": "out-of-chunk-citation",
+          "question": "Что произойдёт, если модель укажет начало диапазона до первой строки выданного ей фрагмента?",
+          "answer_criteria": "Указанные строки выходят за границы фрагмента, поэтому проверка возвращает пустой список источников и ответ модели не показывается.",
+          "ranges": [["codemap/app.py", 126, 130], ["codemap/app.py", 175, 180]]
+        },
+        {
+          "id": "deployment-timezone",
+          "question": "Какой часовой пояс установлен на сервере, где сейчас развёрнут этот снимок CodeMap?",
+          "answer_criteria": null,
+          "ranges": []
+        }
+      ]
+    },
+    {
+      "repository": "pypa/packaging",
+      "sha": "d8e3b31b734926ebbcaff654279f6855a73e052f",
+      "cases": [
+        {
+          "id": "version-surrounding-space",
+          "question": "Примет ли Version строку ' 1.2 ' с пробелами по краям и за счёт чего?",
+          "answer_criteria": "Да. Шаблон Version допускает пробельные символы по краям через \\s*, и конструктор проверяет строку этим шаблоном.",
+          "ranges": [["src/packaging/version.py", 185, 185], ["src/packaging/version.py", 199, 202]]
+        },
+        {
+          "id": "wheel-filename-rejection",
+          "question": "Когда разбор имени wheel сразу прерывается из-за расширения или количества дефисов?",
+          "answer_criteria": "InvalidWheelFilename возникает без расширения .whl или когда после его снятия в имени не четыре и не пять дефисов.",
+          "ranges": [["src/packaging/utils.py", 97, 107]]
+        }
+      ]
+    }
+  ]
+}
