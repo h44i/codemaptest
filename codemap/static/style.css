@@ -771,7 +771,8 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
     align-items: center;
     gap: .5rem;
   }
-  .question-trigger { justify-self: end; }
+  .question-trigger { justify-self: end; max-width: 100%; min-width: 0; white-space: normal; }
+  .question-trigger .icon { flex-shrink: 0; }
   .form-row { grid-template-columns: minmax(0, 1fr); }
   input, .import-button { min-height: 2.75rem; }
   input { font-size: 1rem; }

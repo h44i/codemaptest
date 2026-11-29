@@ -235,7 +235,7 @@
             <button class="command history-retry" type="button" hidden>Повторить</button>
             <div class="question-entries"></div>
           </div>
-          <form class="question-form" method="post" action="{{ question_action }}">
+          <form class="question-form" method="post" action="{{ question_action }}" data-stream-url="{{ question_stream_url }}">
             <label for="code-question">Вопрос к текущему снимку</label>
             <div class="form-row">
               <input id="code-question" name="question" maxlength="500" autocomplete="off" enterkeyhint="send" required

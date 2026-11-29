@@ -1,3 +1,4 @@
+import json
 import os
 import sqlite3
 from collections.abc import Iterator
@@ -7,7 +8,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import FastAPI, Form, HTTPException, Query, Request, Response
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field, StringConstraints, ValidationError
@@ -194,18 +195,40 @@ def snapshot_errors() -> Iterator[None]:
         raise HTTPException(503, "Не удалось получить или сохранить результат в SQLite. Повторите запрос.") from error
 
 
-def answer_question(request: Request, question: QuestionRequest, database: Path) -> QuestionResponse:
+def question_steps(request: Request, question: QuestionRequest, database: Path) -> Iterator[str | QuestionResponse]:
     answer = None
     sources = []
     with snapshot_errors():
+        yield "searching"
         chunks = storage.search_snapshot(database, question.repository, question.sha, qa.search_query(question.question))
-        result = qa.ask_ollama(question.question, chunks) if chunks else None
-        if result is not None and result.answer and result.answer.strip():
-            sources = verified_sources(result.citations, {chunk.id: chunk for chunk in chunks})
-            if sources:
-                answer = qa.answer_text(result.answer, result.citations)
+        if chunks:
+            yield "generating"
+            result = qa.ask_ollama(question.question, chunks)
+            yield "verifying"
+            if result is not None and result.answer and result.answer.strip():
+                sources = verified_sources(result.citations, {chunk.id: chunk for chunk in chunks})
+                if sources:
+                    answer = qa.answer_text(result.answer, result.citations)
         storage.save_question(database, question.repository, question.sha, question.question, answer, sources)
-    return QuestionResponse(answer=answer, sources=source_links(request, question, sources))
+    yield QuestionResponse(answer=answer, sources=source_links(request, question, sources))
+
+
+def answer_question(request: Request, question: QuestionRequest, database: Path) -> QuestionResponse:
+    return next(step for step in question_steps(request, question, database) if isinstance(step, QuestionResponse))
+
+
+def question_stream(request: Request, question: QuestionRequest, database: Path) -> Iterator[str]:
+    def event(kind: str, data: dict) -> str:
+        return f"event: {kind}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+    try:
+        for step in question_steps(request, question, database):
+            if isinstance(step, QuestionResponse):
+                yield event("done", step.model_dump())
+            else:
+                yield event("stage", {"stage": step})
+    except HTTPException as error:
+        yield event("error", {"message": error.detail})
 
 
 def build_repository_map(database: Path, snapshot: SnapshotIdentity) -> list[storage.MapGroup]:
@@ -306,6 +329,7 @@ def create_app(database: Path = DEFAULT_DATABASE) -> FastAPI:
                 "open_snapshot_url": request.url_for("open_snapshot"),
                 "catalog": storage.list_snapshots(database),
                 "question_action": request.url_for("question"),
+                "question_stream_url": request.url_for("stream_question"),
                 "history_url": request.url_for("get_question_history"),
                 "map_url": request.url_for("get_repository_map"),
                 "graph_url": request.url_for("get_import_graph"),
@@ -327,6 +351,13 @@ def create_app(database: Path = DEFAULT_DATABASE) -> FastAPI:
     @app.post("/question", response_model=QuestionResponse)
     async def question(request: Request, payload: QuestionRequest) -> QuestionResponse:
         return await run_in_threadpool(answer_question, request, payload, database)
+
+    @app.post("/question/stream", response_class=StreamingResponse)
+    def stream_question(request: Request, payload: QuestionRequest) -> StreamingResponse:
+        return StreamingResponse(
+            question_stream(request, payload, database), media_type="text/event-stream",
+            headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+        )
 
     @app.get("/question/history", response_model=list[HistoryItem])
     def get_question_history(

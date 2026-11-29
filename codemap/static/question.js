@@ -178,6 +178,53 @@ if (questionPanel) {
     return data;
   }
 
+  async function requestAnswer(payload) {
+    const fallback = 'Не удалось получить ответ. Попробуйте ещё раз.';
+    if (!questionForm.dataset.streamUrl || !window.ReadableStream || !window.TextDecoder) {
+      return requestJson(questionForm.action, fallback, payload);
+    }
+    const response = await fetch(questionForm.dataset.streamUrl, {
+      method: 'POST', cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+      body: JSON.stringify(payload),
+    }).catch(() => { throw new Error(fallback); });
+    if (!response.ok || !response.body) {
+      const data = await response.json().catch(() => null);
+      throw new Error(typeof data?.detail === 'string' ? data.detail : fallback);
+    }
+
+    const descriptions = {
+      searching: 'Ищем фрагменты…',
+      generating: 'Готовим ответ…',
+      verifying: 'Проверяем источники…',
+    };
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    try {
+      while (true) {
+        const { value, done } = await reader.read().catch(() => { throw new Error(fallback); });
+        buffer += decoder.decode(value, { stream: !done });
+        const frames = buffer.split('\n\n');
+        buffer = frames.pop();
+        for (const frame of frames) {
+          const [name, body] = frame.split('\n');
+          if (!name.startsWith('event: ') || !body?.startsWith('data: ')) continue;
+          const data = JSON.parse(body.slice(6));
+          if (name === 'event: done') return data;
+          if (name === 'event: error') throw new Error(data.message || fallback);
+          if (name === 'event: stage' && descriptions[data.stage]) {
+            questionStatus.textContent = descriptions[data.stage];
+          }
+        }
+        if (done) break;
+      }
+    } finally {
+      await reader.cancel().catch(() => {});
+    }
+    throw new Error(fallback);
+  }
+
   function renderSource(source) {
     const item = sourceTemplate.content.firstElementChild.cloneNode(true);
     const lines = source.start_line === source.end_line
@@ -254,9 +301,7 @@ if (questionPanel) {
     input.readOnly = true;
     questionStatus.textContent = 'Ищем фрагменты и готовим ответ…';
     try {
-      const result = await requestJson(
-        questionForm.action, 'Не удалось получить ответ. Попробуйте ещё раз.', { question, ...snapshot },
-      );
+      const result = await requestAnswer({ question, ...snapshot });
       historyEntries.append(renderQuestion({ question, ...result }));
       historyStatus.textContent = '';
       input.value = '';
