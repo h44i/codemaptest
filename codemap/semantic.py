@@ -26,6 +26,15 @@ class EmbeddingUnavailable(Exception):
     pass
 
 
+def _allowed_host(host: str) -> bool:
+    if host == os.getenv("CODEMAP_OLLAMA_ALLOWED_HOST", "").strip().lower():
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 @dataclass(frozen=True)
 class EmbeddingModel:
     name: str
@@ -43,7 +52,7 @@ class EmbeddingModel:
             endpoint = urlsplit(os.getenv("CODEMAP_OLLAMA_URL", "http://127.0.0.1:11434").strip())
             host = "127.0.0.1" if endpoint.hostname == "localhost" else endpoint.hostname
             if (
-                endpoint.scheme not in {"http", "https"} or not host or not ipaddress.ip_address(host).is_loopback
+                endpoint.scheme not in {"http", "https"} or not host or not _allowed_host(host)
                 or endpoint.username is not None or endpoint.query or endpoint.fragment
             ):
                 raise ValueError
@@ -56,7 +65,7 @@ class EmbeddingModel:
         if timeout <= 0:
             raise EmbeddingUnavailable("Семантический поиск не уложился в отведённое время.")
 
-        # A direct connection keeps snapshot text on loopback and follows no redirects.
+        # Connect directly to the configured host without following redirects or using a proxy.
         connection_type = http.client.HTTPSConnection if self.scheme == "https" else http.client.HTTPConnection
         try:
             with closing(connection_type(self.host, port=self.port, timeout=timeout)) as connection:
@@ -119,11 +128,13 @@ def embedding_text(chunk: storage.SearchChunk) -> str:
 
 
 CacheKey = tuple[Path, str, str, EmbeddingModel, str]
-_cached: tuple[CacheKey, list[array]] | None = None
+_cached: tuple[CacheKey, list[storage.SearchChunk], list[array]] | None = None
 _search_lock = Lock()
 
 
-def semantic_search(database: Path, repository: str, sha: str, query: str) -> list[storage.SearchChunk]:
+def semantic_search(
+    database: Path, repository: str, sha: str, query: str, *, limit: int = storage.SEARCH_LIMIT,
+) -> list[storage.SearchChunk]:
     global _cached
 
     if not _search_lock.acquire(blocking=False):
@@ -137,8 +148,8 @@ def semantic_search(database: Path, repository: str, sha: str, query: str) -> li
         digest = model.digest(deadline)
         key = (database.resolve(), repository, sha, model, digest)
         query_vector, = model.embed([query], deadline)
-        if _cached is not None and _cached[0] == key:
-            vectors = _cached[1]
+        if _cached is not None and _cached[0] == key and _cached[1] == chunks:
+            vectors = _cached[2]
         else:
             _cached = None
             if len(chunks) * len(query_vector) * query_vector.itemsize > VECTOR_CACHE_BYTES:
@@ -154,10 +165,12 @@ def semantic_search(database: Path, repository: str, sha: str, query: str) -> li
         if model.digest(deadline) != digest or any(len(vector) != len(query_vector) for vector in vectors):
             _cached = None
             raise EmbeddingUnavailable("Модель эмбеддингов изменилась. Повторите запрос.")
-        _cached = (key, vectors)
-        ranked = heapq.nlargest(
-            8, zip(chunks, vectors, strict=True), key=lambda item: math.sumprod(query_vector, item[1]),
+        _cached = (key, chunks, vectors)
+        similarities = (
+            (math.sumprod(query_vector, vector), chunk) for chunk, vector in zip(chunks, vectors, strict=True)
         )
-        return [chunk for chunk, _ in ranked]
+        ranked = heapq.nlargest(limit, (item for item in similarities if item[0] > 0), key=lambda item: item[0])
+        storage.check_snapshot(database, repository, sha)
+        return [chunk for _, chunk in ranked]
     finally:
         _search_lock.release()

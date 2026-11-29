@@ -17,6 +17,30 @@ class ImportEdge:
     lines: list[int]
 
 
+def pagerank(outgoing: dict[str, set[str]]) -> dict[str, float]:
+    if not outgoing:
+        return {}
+    paths = sorted(outgoing)
+    count = len(paths)
+    damping = 0.85
+    targets = {path: sorted(outgoing[path]) for path in paths}
+    sinks = [path for path in paths if not targets[path]]
+    rank = dict.fromkeys(paths, 1 / count)
+    for _ in range(50):
+        base = (1 - damping + damping * sum(rank[path] for path in sinks)) / count
+        updated = dict.fromkeys(paths, base)
+        for path in paths:
+            if targets[path]:
+                share = damping * rank[path] / len(targets[path])
+                for target in targets[path]:
+                    updated[target] += share
+        change = sum(abs(updated[path] - rank[path]) for path in paths)
+        rank = updated
+        if change < 1e-8:
+            break
+    return rank
+
+
 def module_index(paths: list[str], prefix: str = "") -> ModuleIndex:
     modules: ModuleIndex = {}
     for path in paths:

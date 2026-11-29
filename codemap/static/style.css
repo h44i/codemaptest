@@ -26,6 +26,7 @@
   --syntax-keyword: #664a7e;
   --syntax-function: #315d7d;
   --syntax-string: #7c5034;
+  --syntax-number: #8a3f59;
   --syntax-comment: #5c6961;
   --mono: 'IBM Plex Mono', Consolas, ui-monospace, monospace;
   --radius: .3125rem;
@@ -207,6 +208,11 @@ button, input { font: inherit; }
 .snapshot-catalog { margin-block-start: .75rem; border-block-start: 1px solid var(--line); padding-block-start: .75rem; }
 .snapshot-catalog h2 { margin: 0 0 .375rem; font-size: .8125rem; }
 .snapshot-catalog ul { margin: 0; padding: 0; list-style: none; }
+.snapshot-catalog-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--panel-gap); }
+.snapshot-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--panel-gap); }
+.snapshot-row .snapshot-open { flex: 1; min-width: 0; }
+.snapshot-confirm { flex-basis: 100%; display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: var(--panel-gap); font-size: .8125rem; }
+.snapshot-confirm > span { margin-inline-end: auto; }
 .snapshot-open {
   display: flex;
   align-items: center;
@@ -476,6 +482,14 @@ input[aria-invalid='true'] { border-color: var(--syntax-string); }
   tab-size: 4;
 }
 
+.search-result-title {
+  min-width: 0;
+  margin: 0;
+  color: var(--ink);
+  font: 650 .875rem/1.35 var(--mono);
+  overflow-wrap: anywhere;
+}
+
 /* Split view and tree */
 .workbench {
   grid-area: workbench;
@@ -644,6 +658,7 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .syntax-keyword { color: var(--syntax-keyword); }
 .syntax-function { color: var(--syntax-function); }
 .syntax-string { color: var(--syntax-string); }
+.syntax-number { color: var(--syntax-number); }
 .syntax-comment { color: var(--syntax-comment); }
 .source-empty { padding: .875rem var(--edge); color: var(--muted); }
 
@@ -690,6 +705,38 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .graph-status:not(:empty), .graph-error { margin: 0; padding: .5rem var(--edge); }
 .graph-retry { margin: 0 var(--edge) .5rem; }
 .graph-frame { position: relative; grid-row: 4; min-height: 0; overflow: hidden; }
+
+.center-view, .center-code { display: grid; min-width: 0; min-height: 0; }
+.center-view, .center-code, .center-graph, .file-view { grid-template-columns: minmax(0, 1fr); }
+.center-view { grid-template-rows: auto minmax(0, 1fr); }
+.center-code { grid-template-rows: minmax(0, 1fr); }
+.center-view-bar { gap: var(--panel-gap); flex-wrap: wrap; }
+.center-view-tabs { display: flex; align-items: center; gap: var(--panel-gap); }
+.center-view-tab {
+  position: relative;
+  align-self: stretch;
+  min-height: var(--pane-height);
+  color: var(--muted);
+  font-weight: 560;
+}
+.center-view-tab[aria-selected='true'] { color: var(--ink); font-weight: 650; }
+.center-view-tab[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  inset-inline: .375rem;
+  inset-block-end: 0;
+  height: 2px;
+  background: var(--accent);
+}
+.center-graph { grid-area: auto; margin: 0; grid-template-rows: auto auto minmax(0, 1fr); }
+.center-graph .graph-frame { grid-row: 3; min-width: 0; }
+.center-graph .graph-controls > input { flex: 1 1 10rem; width: auto; min-height: var(--command-height); }
+.center-graph .graph-controls > select { flex: 0 1 auto; max-width: 100%; }
+.center-graph .graph-controls > select[name='file'] { flex: 1 1 8rem; }
+.center-graph .graph-zoom { display: flex; align-items: center; gap: var(--panel-gap); }
+.center-graph .graph-zoom .icon { width: .875rem; }
+.center-graph .graph-feedback > .hint { padding-inline: var(--edge); overflow-wrap: anywhere; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .graph-canvas {
   position: absolute;
@@ -746,6 +793,12 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 
   .workspace[data-mobile-view='file'] .file-browser,
   .workspace[data-mobile-view='tree'] .file-view { display: none; }
+
+  .workbench:has(.center-view) { grid-template-rows: auto minmax(0, 1fr); }
+  .center-view { display: contents; }
+  .center-view-bar { grid-row: 1; grid-column: 1; }
+  .workbench:has(.center-view) :is(.file-browser, .center-code, .center-graph) { grid-row: 2; grid-column: 1; }
+  .workspace[data-mobile-view='tree'] .center-code { display: none; }
 }
 
 @media (max-width: 34rem) {

@@ -9,12 +9,13 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import FastAPI, Form, HTTPException, Query, Request, Response
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field, StringConstraints, ValidationError
 from pygments.lexers.python import PythonLexer
-from pygments.token import Comment, Keyword, Name, Operator, String
+from pygments.token import Comment, Keyword, Name, Number, Operator, String
 from starlette.concurrency import run_in_threadpool
 
 from codemap import dependencies, guide, import_jobs, qa, repository, search, storage
@@ -26,6 +27,8 @@ PYTHON_SYNTAX_CLASSES = {
     Operator.Word: "syntax-keyword",
     Name.Function: "syntax-function",
     Name.Builtin: "syntax-function",
+    Name.Class: "syntax-function",
+    Number: "syntax-number",
     String: "syntax-string",
     Comment: "syntax-comment",
 }
@@ -44,11 +47,12 @@ class SnapshotIdentity(BaseModel):
 
 class QuestionRequest(SnapshotIdentity):
     question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=qa.QUESTION_LIMIT)]
+    retrieval_mode: Literal["text", "semantic", "hybrid", "graph"] = "semantic"
 
 
 class SearchRequest(SnapshotIdentity):
     query: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=qa.QUESTION_LIMIT)]
-    mode: Literal["text", "semantic"] = "text"
+    mode: Literal["text", "semantic", "hybrid", "graph"] = "semantic"
 
 
 class ImportRequest(BaseModel):
@@ -85,11 +89,14 @@ class RepositoryMapResponse(BaseModel):
 
 class SearchHit(AnswerSource):
     text: str
+    fragments: list[tuple[str | None, str]]
 
 
 class SearchResponse(BaseModel):
     hits: list[SearchHit]
     semantic_available: bool
+    mode_used: str
+    fallback: bool
 
 
 class GuideItemResponse(BaseModel):
@@ -106,6 +113,7 @@ class GuideResponse(BaseModel):
 class ImportNode(BaseModel):
     path: str
     file_url: str
+    rank: float
 
 
 class ImportGraphResponse(BaseModel):
@@ -201,7 +209,9 @@ def question_steps(request: Request, question: QuestionRequest, database: Path) 
     sources = []
     with snapshot_errors():
         yield "searching"
-        chunks = storage.search_snapshot(database, question.repository, question.sha, qa.search_query(question.question))
+        chunks = search.retrieve(
+            database, question.repository, question.sha, question.question, mode=question.retrieval_mode,
+        ).hits
         if chunks:
             yield "generating"
             result = qa.ask_ollama(question.question, chunks)
@@ -287,7 +297,7 @@ def create_app(database: Path = DEFAULT_DATABASE) -> FastAPI:
     app.mount("/static", StaticFiles(directory=static_files), name="static")
     templates = Jinja2Templates(directory=PACKAGE / "templates")
 
-    def render(request: Request, *, url: str = "", message: str = "", status: int = 200):
+    def workspace_context(request: Request, *, url: str = "", message: str = "") -> dict:
         query = request.query_params
         requested_path = query.get("file")
         snapshot = storage.active_snapshot(database, requested_path)
@@ -310,18 +320,39 @@ def create_app(database: Path = DEFAULT_DATABASE) -> FastAPI:
                 line_numbers = "\n".join(map(str, range(1, line_count + 1)))
                 selected_lines = highlighted_lines(request, snapshot, line_count)
                 if selected_file.path.lower().endswith(".py"):
-                    source_fragments = python_fragments(source_text)
+                    source_fragments = list(python_fragments(source_text))
             github_url = repository.file_url(snapshot.repository, snapshot.sha, selected_file.path, selected_lines)
             if requested_path == selected_file.path:
                 mobile_view = "tree" if request.query_params.get("view") == "tree" else "file"
                 import_action = import_action.include_query_params(file=selected_file.path, view=mobile_view)
-        return templates.TemplateResponse(
-            request=request,
-            name="index.html",
-            context={
+        tree = build_tree(snapshot) if snapshot else None
+        catalog = storage.list_snapshots(database)
+        snapshot_data = {"repository": snapshot.repository, "sha": snapshot.sha, "paths": snapshot.paths} if snapshot else None
+        view = {
+            "snapshot": snapshot_data,
+            "tree": tree,
+            "selected": {"path": selected_file.path, "fragments": source_fragments or [[None, source_text]],
+                         "numbers": line_numbers, "range": selected_lines, "github_url": github_url} if selected_file else None,
+            "mobileView": mobile_view,
+            "catalog": catalog,
+            "limits": {"files": repository.MAX_FILES, "bytes": repository.MAX_BYTES, "lines": repository.MAX_LINES},
+            "initialImport": {"url": url, "message": message},
+            "urls": {
+                "index": str(request.url_for("index")), "workspace": str(request.url_for("workspace_view")),
+                "jobs": str(request.url_for("start_background_import")),
+                "open": str(request.url_for("open_snapshot_json")),
+                "remove": str(request.url_for("delete_saved_snapshot")),
+                "ask": str(request.url_for("stream_question")), "history": str(request.url_for("get_question_history")),
+                "map": str(request.url_for("get_repository_map")), "guide": str(request.url_for("get_guide")),
+                "search": str(request.url_for("search_snapshot")), "graph": str(request.url_for("get_import_graph")),
+                "graphModule": str(request.url_for("static", path="import-graph.mjs").include_query_params(v=asset_revision)),
+            },
+        }
+        return {
+                "workspace_data": jsonable_encoder(view),
                 "snapshot": snapshot,
                 "asset_revision": asset_revision,
-                "tree": build_tree(snapshot) if snapshot else None,
+                "tree": tree,
                 "selected_file": selected_file,
                 "source_text": source_text,
                 "source_fragments": source_fragments,
@@ -333,7 +364,7 @@ def create_app(database: Path = DEFAULT_DATABASE) -> FastAPI:
                 "import_action": import_action,
                 "start_import_url": request.url_for("start_background_import"),
                 "open_snapshot_url": request.url_for("open_snapshot"),
-                "catalog": storage.list_snapshots(database),
+                "catalog": catalog,
                 "question_action": request.url_for("question"),
                 "question_stream_url": request.url_for("stream_question"),
                 "history_url": request.url_for("get_question_history"),
@@ -345,7 +376,15 @@ def create_app(database: Path = DEFAULT_DATABASE) -> FastAPI:
                 "url": url,
                 "message": message,
                 "max_files": repository.MAX_FILES,
-            },
+                "max_size_mib": repository.MAX_BYTES // 1_000_000,
+                "max_lines": repository.MAX_LINES,
+        }
+
+    def render(request: Request, *, url: str = "", message: str = "", status: int = 200):
+        return templates.TemplateResponse(
+            request=request,
+            name="index.html",
+            context=workspace_context(request, url=url, message=message),
             status_code=status,
             headers={"Cache-Control": "no-store"},
         )
@@ -353,6 +392,11 @@ def create_app(database: Path = DEFAULT_DATABASE) -> FastAPI:
     @app.get("/", response_class=HTMLResponse)
     def index(request: Request):
         return render(request)
+
+    @app.get("/workspace")
+    def workspace_view(request: Request, response: Response) -> dict:
+        response.headers["Cache-Control"] = "no-store"
+        return workspace_context(request)["workspace_data"]
 
     @app.post("/question", response_model=QuestionResponse)
     async def question(request: Request, payload: QuestionRequest) -> QuestionResponse:
@@ -385,19 +429,19 @@ def create_app(database: Path = DEFAULT_DATABASE) -> FastAPI:
         request: Request, response: Response, query: Annotated[SearchRequest, Query()],
     ) -> SearchResponse:
         response.headers["Cache-Control"] = "no-store"
-        try:
-            with snapshot_errors():
-                chunks = search.find(database, query.repository, query.sha, query.query, mode=query.mode)
-                if query.mode == "semantic":
-                    storage.check_snapshot(database, query.repository, query.sha)
-        except search.EmbeddingUnavailable as error:
-            raise HTTPException(503, "Поиск по смыслу недоступен. Выберите поиск по словам.") from error
+        with snapshot_errors():
+            retrieval = search.retrieve(database, query.repository, query.sha, query.query, mode=query.mode)
+            chunks = retrieval.hits
+            storage.check_snapshot(database, query.repository, query.sha)
         ranges = [storage.SourceRange(chunk.path, chunk.start_line, chunk.end_line) for chunk in chunks]
         sources = source_links(request, query, ranges)
         return SearchResponse(
-            hits=[SearchHit(**source.model_dump(), text=chunk.text)
+            hits=[SearchHit(**source.model_dump(), text=chunk.text, fragments=(
+                list(python_fragments(chunk.text)) if chunk.path.lower().endswith(".py") else [(None, chunk.text)]
+            ))
                   for source, chunk in zip(sources, chunks, strict=True)],
             semantic_available=bool(os.getenv("CODEMAP_EMBEDDING_MODEL", "").strip()),
+            mode_used=retrieval.mode_used, fallback=retrieval.fallback,
         )
 
     @app.get("/guide", response_model=GuideResponse)
@@ -437,14 +481,19 @@ def create_app(database: Path = DEFAULT_DATABASE) -> FastAPI:
         with snapshot_errors():
             files = storage.snapshot_python_files(database, snapshot.repository, snapshot.sha)
         index_url = request.url_for("index")
+        edges = dependencies.import_edges(files)
+        outgoing = {file.path: set() for file in files}
+        for edge in edges:
+            outgoing[edge.source].add(edge.target)
+        ranks = dependencies.pagerank(outgoing)
         return ImportGraphResponse(
             nodes=[
                 ImportNode(path=file.path, file_url=str(index_url.include_query_params(
                     file=file.path, repository=snapshot.repository, sha=snapshot.sha,
-                )))
+                )), rank=ranks[file.path])
                 for file in files
             ],
-            edges=dependencies.import_edges(files),
+            edges=edges,
         )
 
     @app.post("/import", response_class=HTMLResponse)
@@ -489,6 +538,19 @@ def create_app(database: Path = DEFAULT_DATABASE) -> FastAPI:
         with snapshot_errors():
             storage.activate_snapshot(database, snapshot.repository, snapshot.sha)
         return RedirectResponse(request.url_for("index"), status_code=303)
+
+    @app.post("/workspace/open")
+    def open_snapshot_json(request: Request, response: Response, snapshot: SnapshotIdentity) -> dict:
+        with snapshot_errors():
+            storage.activate_snapshot(database, snapshot.repository, snapshot.sha)
+        response.headers["Cache-Control"] = "no-store"
+        return workspace_context(request)["workspace_data"]
+
+    @app.delete("/snapshots", status_code=204)
+    def delete_saved_snapshot(snapshot: Annotated[SnapshotIdentity, Query()]) -> Response:
+        with snapshot_errors():
+            storage.delete_archived_snapshot(database, snapshot.repository, snapshot.sha)
+        return Response(status_code=204)
 
     return app
 

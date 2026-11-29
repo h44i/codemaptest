@@ -7,10 +7,13 @@ from pathlib import Path
 
 from pydantic import TypeAdapter
 
+from codemap.chunking import physical_lines as physical_lines, source_chunks
 from codemap.repository import SourceFile
 
 
 BASE_CLASS = re.compile(r"^[ \t]*class[ \t]+[^\W\d]\w*\([ \t]*([^\W\d]\w*)", re.MULTILINE)
+CHUNK_FORMAT = 1
+SEARCH_LIMIT = 8
 
 
 @dataclass(frozen=True)
@@ -67,11 +70,6 @@ class StaleSnapshot(Exception):
     pass
 
 
-def physical_lines(source: str) -> list[str]:
-    normalized = source.replace("\r\n", "\n").replace("\r", "\n")
-    return normalized.removesuffix("\n").split("\n") if normalized else []
-
-
 def search_terms(text: str) -> str:
     # Index both whole identifiers and the words inside names such as IntParamType.
     separated = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", text)
@@ -79,20 +77,13 @@ def search_terms(text: str) -> str:
 
 
 def index_files(connection: sqlite3.Connection, files: Iterable[SourceFile]) -> None:
-    def rows():
-        for file in files:
-            lines = physical_lines(file.text)
-            for start in range(0, len(lines), 24):
-                excerpt = lines[start:start + 36]
-                text = "\n".join(excerpt)
-                if text.strip():
-                    yield file.path, start + 1, start + len(excerpt), text, search_terms(text)
-                if start + len(excerpt) == len(lines):
-                    break
-
     connection.executemany(
         "INSERT INTO source_chunk (path, start_line, end_line, source, terms) VALUES (?, ?, ?, ?, ?)",
-        rows(),
+        (
+            (file.path, start, end, text, search_terms(text))
+            for file in files
+            for start, end, text in source_chunks(file.path, file.text)
+        ),
     )
 
 
@@ -138,6 +129,10 @@ def initialize(database: Path) -> None:
                 source UNINDEXED,
                 terms
             );
+            CREATE TABLE IF NOT EXISTS source_chunk_format (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                version INTEGER NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS question_history (
                 id INTEGER PRIMARY KEY,
                 repository TEXT NOT NULL,
@@ -154,9 +149,12 @@ def initialize(database: Path) -> None:
                 PRIMARY KEY (repository, sha)
             );
         """)
-        if connection.execute("SELECT 1 FROM source_chunk LIMIT 1").fetchone() is None:
-            files = connection.execute("SELECT path, source FROM source_file ORDER BY path")
+        version = connection.execute("SELECT version FROM source_chunk_format WHERE id = 1").fetchone()
+        if version != (CHUNK_FORMAT,) or connection.execute("SELECT 1 FROM source_chunk LIMIT 1").fetchone() is None:
+            connection.execute("DELETE FROM source_chunk")
+            files = connection.execute("SELECT path, source FROM source_file WHERE snapshot_id = 1 ORDER BY rowid")
             index_files(connection, (SourceFile(*row) for row in files))
+            connection.execute("INSERT OR REPLACE INTO source_chunk_format (id, version) VALUES (1, ?)", (CHUNK_FORMAT,))
 
 
 def _active_identity(connection: sqlite3.Connection) -> tuple[str, str] | None:
@@ -239,13 +237,17 @@ def matching_chunks(connection: sqlite3.Connection, query: str, limit: int) -> l
     ]
 
 
-def search_snapshot(database: Path, repository: str, sha: str, query: str) -> list[SearchChunk]:
+def search_snapshot(
+    database: Path, repository: str, sha: str, query: str, *, limit: int = SEARCH_LIMIT, include_bases: bool = True,
+) -> list[SearchChunk]:
     with closing(connect(database)) as connection, connection:
         connection.execute("BEGIN")
         require_snapshot(connection, repository, sha)
         if not query:
             return []
-        chunks = matching_chunks(connection, query, 8)
+        chunks = matching_chunks(connection, query, limit)
+        if not include_bases:
+            return chunks
         # Include inherited implementations when the best hit only configures a base class.
         bases = dict.fromkeys(
             name for chunk in chunks[:3] if chunk.path.lower().endswith(".py")
@@ -256,7 +258,7 @@ def search_snapshot(database: Path, repository: str, sha: str, query: str) -> li
         definitions = " OR ".join(f'"class {name}"' for name in list(bases)[:4])
         linked = matching_chunks(connection, definitions, 3)
         ranked = dict.fromkeys([*chunks[:4], *linked, *chunks[4:]])
-        return list(ranked)[:8]
+        return list(ranked)[:limit]
 
 
 def all_search_chunks(database: Path, repository: str, sha: str) -> list[SearchChunk]:
@@ -434,3 +436,14 @@ def activate_snapshot(database: Path, repository: str, sha: str) -> None:
                 """, archive)
         ]
         _replace_active_snapshot(connection, identity, files, active)
+
+
+def delete_archived_snapshot(database: Path, repository: str, sha: str) -> None:
+    identity = (repository, sha)
+    with closing(connect(database)) as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
+        removed = connection.execute("DELETE FROM snapshot_archive WHERE repository = ? AND sha = ?", identity)
+        if removed.rowcount == 0:
+            raise StaleSnapshot
+        connection.execute("DELETE FROM question_history WHERE repository = ? AND sha = ?", identity)
+        connection.execute("DELETE FROM repository_map WHERE repository = ? AND sha = ?", identity)

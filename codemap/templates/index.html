@@ -7,13 +7,12 @@
   <title>{% if snapshot %}{{ snapshot.repository }} — {% endif %}CodeMap</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="{{ url_for('static', path='style.css').include_query_params(v=asset_revision) }}">
-  <script src="{{ url_for('static', path='import.js').include_query_params(v=asset_revision) }}" defer></script>
-  {% if snapshot %}
-    <script src="{{ url_for('static', path='panel-resize.js').include_query_params(v=asset_revision) }}" defer></script>
-    <script src="{{ url_for('static', path='question.js').include_query_params(v=asset_revision) }}" defer></script>
-  {% endif %}
+  <script src="{{ url_for('static', path='workspace.mjs').include_query_params(v=asset_revision) }}" type="module"></script>
 </head>
 <body>
+  <div id="workspace-root"></div>
+  <script id="workspace-data" type="application/json">{{ workspace_data | tojson }}</script>
+  <noscript>
   {% macro icon(name, class_name='') %}
     <svg class="icon {{ class_name }}" viewBox="0 0 16 16" fill="none" stroke="currentColor"
          stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -40,7 +39,7 @@
         </div>
         <p id="import-hint" class="hint">
           <span>Пример <code>https://github.com/pallets/click</code></span>
-          <span>До {{ max_files }} файлов и 2 МБ текста</span>
+          <span>До {{ max_files }} файлов, {{ max_lines }} строк и {{ max_size_mib }} МБ текста</span>
         </p>
         <p id="import-error" class="error" role="alert"{% if not message %} hidden{% endif %}>{{ message }}</p>
       </form>
@@ -298,5 +297,6 @@
       </section>
     {% endif %}
   </main>
+  </noscript>
 </body>
 </html>

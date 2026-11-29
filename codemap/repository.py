@@ -10,8 +10,9 @@ from urllib.parse import quote
 from pydantic import BaseModel, field_validator
 from pydantic_core import PydanticCustomError
 
-MAX_FILES = 200
-MAX_BYTES = 2_000_000
+MAX_FILES = 1000
+MAX_BYTES = 8_000_000
+MAX_LINES = 50_000
 GITHUB_URL = re.compile(
     r"https://github\.com/([a-z0-9]+(?:-[a-z0-9]+)*)/([a-z0-9_.-]+)/?",
     re.ASCII | re.IGNORECASE,
@@ -159,7 +160,8 @@ def read_sources(directory: Path, sha: str) -> list[SourceFile]:
         if len(selected) > MAX_FILES:
             raise ImportFailure(f"Слишком много файлов. Предел импорта — {MAX_FILES} файлов.", 413)
         if total_bytes > MAX_BYTES:
-            raise ImportFailure("Слишком много текста. Предел импорта — 2 МБ.", 413)
+            limit = f"{MAX_BYTES / 1_000_000:g} МБ" if MAX_BYTES >= 1_000_000 else f"{MAX_BYTES} байт"
+            raise ImportFailure(f"Слишком много текста. Предел импорта — {limit}.", 413)
 
     if not has_python:
         raise ImportFailure("В основной ветке не найдено файлов .py. Выберите Python-репозиторий.", 422)
@@ -167,6 +169,7 @@ def read_sources(directory: Path, sha: str) -> list[SourceFile]:
     object_ids = b"".join(object_id + b"\n" for _, object_id, _ in selected)
     blobs = BytesIO(run_git(["cat-file", "--batch"], directory=directory, input_data=object_ids))
     sources = []
+    total_lines = 0
     for path, object_id, size in selected:
         expected_header = b"%s blob %d\n" % (object_id, size)
         if blobs.readline() != expected_header:
@@ -183,5 +186,10 @@ def read_sources(directory: Path, sha: str) -> list[SourceFile]:
                 raise ValueError("null byte")
         except (ValueError, LookupError, SyntaxError) as error:
             raise ImportFailure(f"Не удалось прочитать {path} как текстовый файл.", 422) from error
+        if text:
+            normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+            total_lines += normalized.count("\n") + (not normalized.endswith("\n"))
+        if total_lines > MAX_LINES:
+            raise ImportFailure(f"Слишком много текста. Предел импорта — {MAX_LINES} строк.", 413)
         sources.append(SourceFile(path, text))
     return sources

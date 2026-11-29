@@ -46,7 +46,7 @@ RUSSIAN_CODE_TERMS = (
 )
 
 STOP_WORDS = {"где", "как", "какая", "какой", "какие", "когда", "куда", "что", "чем", "это", "the"}
-INLINE_CITATION_SUFFIX = re.compile(r"[ \t]+\[([0-9]+),[ \t]*([0-9]+)[ \t]*[-–][ \t]*([0-9]+)\](?=[ \t]*[.!?…]?$)")
+INLINE_CITATION = re.compile(r"[ \t]+\[([0-9]+),[ \t]*([0-9]+)[ \t]*[-–][ \t]*([0-9]+)\](?:[ \t]+(?=[.!?…]))?")
 
 
 class ModelCitation(BaseModel):
@@ -104,13 +104,12 @@ def search_query(question: str) -> str:
 def answer_text(answer: str, verified_citations: list[ModelCitation]) -> str:
     text = answer.strip()
     verified = {(citation.chunk_id, citation.start_line, citation.end_line) for citation in verified_citations}
-    # Ollama can repeat a structured citation at the end of the answer.
-    while match := INLINE_CITATION_SUFFIX.search(text):
-        prefix = text[:match.start()]
-        if prefix.count("`") % 2 or tuple(map(int, match.groups())) not in verified:
-            break
-        text = prefix.rstrip() + text[match.end():].lstrip()
-    return text
+    def remove_verified(match: re.Match[str]) -> str:
+        if text.count("`", 0, match.start()) % 2 or tuple(map(int, match.groups())) not in verified:
+            return match.group()
+        return ""
+
+    return INLINE_CITATION.sub(remove_verified, text)
 
 
 def ask_ollama(question: str, chunks: list[SearchChunk]) -> ModelAnswer:

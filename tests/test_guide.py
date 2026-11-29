@@ -52,7 +52,7 @@ class GuideTest(unittest.TestCase):
         self.assertEqual([item.path for item in guide.reading_order], [
             "entry.py", "branch.py", "shared.py", "reverse.py", "tests/__main__.py",
         ])
-        self.assertEqual([item.path for item in guide.central_modules], ["branch.py", "entry.py", "shared.py"])
+        self.assertEqual([item.path for item in guide.central_modules], ["branch.py", "shared.py", "entry.py"])
         self.assertEqual(guide.reading_order[0], guide.entry_points[0])
 
     def test_disconnected_importers_start_the_route_without_an_entry_point(self):

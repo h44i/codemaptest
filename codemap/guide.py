@@ -3,7 +3,7 @@ from collections import deque
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
-from codemap.dependencies import ImportEdge
+from codemap.dependencies import ImportEdge, pagerank
 from codemap.repository import SourceFile
 from codemap.storage import physical_lines
 
@@ -174,8 +174,8 @@ def build_guide(files: list[SourceFile], edges: list[ImportEdge]) -> Guide:
     """Build a guide from static entry-point hints and the directed import graph.
 
     Tests are visited after application files and their imports do not affect
-    application centrality. Centrality counts distinct incoming imports, using
-    outgoing degree and path to resolve ties. Reading follows importer-to-imported
+    application centrality. PageRank orders modules by their place in the import graph.
+    Reading follows importer-to-imported
     edges breadth-first, starting at entry points or disconnected importers.
     """
     modules = {file.path: module for file in files if (module := _inspect_module(file)) is not None}
@@ -196,7 +196,8 @@ def build_guide(files: list[SourceFile], edges: list[ImportEdge]) -> Guide:
         (module.is_test, module.entry[0], path, module.entry[1])
         for path, module in modules.items() if module.entry is not None
     )
-    ranked = sorted(modules, key=lambda path: (modules[path].is_test, -incoming[path], -len(outgoing[path]), path))
+    weights = pagerank(outgoing)
+    ranked = sorted(modules, key=lambda path: (modules[path].is_test, -round(weights[path], 10), -incoming[path], path))
     rank = {path: position for position, path in enumerate(ranked)}
     central = [modules[path].overview for path in ranked if incoming[path]]
 

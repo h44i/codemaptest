@@ -51,6 +51,9 @@ class ImportGraphTest(unittest.TestCase):
         self.assertEqual(result.status_code, 200)
         data = result.json()
         self.assertEqual([node["path"] for node in data["nodes"]], ["broken.py", "demo.py", "tools/runner #1.py"])
+        ranks = {node["path"]: node["rank"] for node in data["nodes"]}
+        self.assertGreater(ranks["demo.py"], ranks["tools/runner #1.py"])
+        self.assertAlmostEqual(sum(ranks.values()), 1)
         self.assertEqual(data["edges"], [{"source": "tools/runner #1.py", "target": "demo.py", "lines": [2]}])
         url = data["nodes"][-1]["file_url"]
         self.assertEqual(parse_qs(urlsplit(url).query), {

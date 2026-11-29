@@ -1,0 +1,174 @@
+import { useEffect, useRef, useState } from 'react';
+import { requestJson, withQuery } from './api.js';
+import { Icon } from './icons.jsx';
+
+const stages = {
+  queued: 'Ожидаем начала импорта…', cloning: 'Получаем снимок репозитория…',
+  reading: 'Читаем исходные файлы…', saving: 'Сохраняем снимок…',
+};
+
+function Catalog({ view, openSnapshot, onCatalog, focusDisclosure, pending, setPending }) {
+  const [url, setUrl] = useState(view.initialImport.url);
+  const [error, setError] = useState(view.initialImport.message);
+  const [progress, setProgress] = useState('');
+  const [confirming, setConfirming] = useState(null);
+  const confirmationCancel = useRef(null);
+  useEffect(() => { if (confirming) confirmationCancel.current?.focus(); }, [confirming]);
+
+  async function importRepository(input) {
+    if (pending) return;
+    setError('');
+    setPending(true);
+    setProgress(stages.queued);
+    try {
+      const result = await requestJson(view.urls.jobs, { method: 'POST', body: { url: input } });
+      let job = result.data;
+      while (job.stage !== 'ready' && job.stage !== 'failed') {
+        if (!stages[job.stage] || !result.location) throw new Error('Не удалось проверить состояние импорта.');
+        setProgress(stages[job.stage]);
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        job = (await requestJson(result.location)).data;
+      }
+      if (job.stage === 'failed') throw new Error(job.message);
+      await openSnapshot({ repository: job.repository, sha: job.sha });
+      setUrl('');
+    } catch (error) {
+      setError(error.message);
+      focusDisclosure();
+    } finally {
+      setPending(false);
+      setProgress('');
+    }
+  }
+
+  async function open(item) {
+    setError('');
+    try { await openSnapshot({ repository: item.repository, sha: item.sha }); }
+    catch (error) { setError(error.message); }
+  }
+
+  async function remove(item) {
+    setError('');
+    try {
+      const target = withQuery(view.urls.remove, { repository: item.repository, sha: item.sha });
+      await requestJson(target, { method: 'DELETE' });
+      const { data } = await requestJson(view.urls.workspace);
+      onCatalog(data);
+      setConfirming(null);
+    } catch (error) { setError(error.message); }
+  }
+
+  const maxMiB = Math.round(view.limits.bytes / 1_000_000);
+  return <div className="import-panel">
+    <form className="import-form" onSubmit={(event) => { event.preventDefault(); importRepository(url); }}
+      aria-busy={pending || undefined}>
+      <label htmlFor="repo-url">URL репозитория GitHub</label>
+      <div className="form-row">
+        <input id="repo-url" name="url" type="url" maxLength={300} spellCheck={false} autoComplete="off"
+          placeholder="https://github.com/owner/repo" value={url} onChange={(event) => setUrl(event.target.value)}
+          aria-describedby="import-hint" required />
+        <button className="import-button" type="submit" disabled={pending}>Импортировать</button>
+      </div>
+      <p id="import-hint" className="hint">
+        <span>Пример <code>https://github.com/pallets/click</code></span>
+        <span>До {view.limits.files.toLocaleString('ru-RU')} файлов, {view.limits.lines.toLocaleString('ru-RU')} строк и {maxMiB} МБ текста</span>
+      </p>
+    </form>
+    {error && <p className="error" role="alert">{error}</p>}
+    <p className="loading import-status" role="status">{progress}</p>
+    {view.catalog.length > 0 && <section className="snapshot-catalog" aria-labelledby="snapshot-catalog-title">
+      <div className="snapshot-catalog-heading">
+        <h2 id="snapshot-catalog-title">Сохранённые снимки</h2>
+        {view.snapshot && <button className="command" type="button" disabled={pending}
+          onClick={() => importRepository(`https://github.com/${view.snapshot.repository}`)}>Обновить текущий</button>}
+      </div>
+      <ul role="list">{view.catalog.map((item) => {
+        const key = `${item.repository}@${item.sha}`;
+        return <li className="snapshot-row" key={key}>
+          {item.active ? <span className="snapshot-open" aria-current="true"><span>{item.repository}</span><code>{item.sha.slice(0, 7)}</code></span>
+            : <button className="command snapshot-open" type="button" title={item.sha} onClick={() => open(item)}>
+                <span>{item.repository}</span><code>{item.sha.slice(0, 7)}</code>
+              </button>}
+          {!item.active && view.urls.remove && (confirming === key
+            ? <div className="snapshot-confirm" role="group" aria-label={`Удалить снимок ${item.repository}?`}>
+                <span>Удалить снимок, его историю и карту?</span>
+                <button ref={confirmationCancel} className="command" type="button" onClick={() => setConfirming(null)}>Отмена</button>
+                <button className="command" type="button" onClick={() => remove(item)}>Удалить снимок</button>
+              </div>
+            : <button className="command" type="button" onClick={() => setConfirming(key)}
+                aria-label={`Удалить снимок ${item.repository} ${item.sha.slice(0, 7)}`}>Удалить</button>)}
+        </li>;
+      })}</ul>
+    </section>}
+  </div>;
+}
+
+function Commit({ sha }) {
+  const [copied, setCopied] = useState(false);
+  const [fallback, setFallback] = useState(false);
+  const fallbackInput = useRef(null);
+  const trigger = useRef(null);
+  const timer = useRef();
+  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => { if (fallback) { fallbackInput.current.focus(); fallbackInput.current.select(); } }, [fallback]);
+
+  async function copy() {
+    clearTimeout(timer.current);
+    try {
+      await navigator.clipboard.writeText(sha);
+      setFallback(false);
+      setCopied(true);
+      timer.current = setTimeout(() => setCopied(false), 2400);
+    } catch { setFallback(true); }
+  }
+
+  return <div className="commit">
+    <button ref={trigger} className="command copy-sha" type="button" aria-label="Копировать SHA" title="Копировать полный SHA"
+      data-sha={sha} data-copied={copied ? '' : undefined} onClick={copy}>
+      <span className="commit-label" aria-hidden="true">SHA</span><code>{sha.slice(0, 7)}</code>
+      <Icon name="copy" className="copy-icon" /><Icon name="check" className="copied-icon" />
+    </button>
+    <div className="copy-feedback">
+      <p className="copy-status" role="status">{copied ? 'Полный SHA скопирован.' : fallback ? 'Скопируйте полный SHA из поля.' : ''}</p>
+      <div className="sha-fallback" hidden={!fallback}>
+        <label htmlFor="full-sha">Полный SHA</label>
+        <input id="full-sha" ref={fallbackInput} value={sha} readOnly onKeyDown={(event) => {
+          if (event.key === 'Escape') { setFallback(false); trigger.current.focus(); }
+        }} />
+      </div>
+    </div>
+  </div>;
+}
+
+export function Header({ view, openSnapshot, onCatalog, panelOpen, openPanel, panelTrigger, disclosure, pending, setPending }) {
+  const { snapshot } = view;
+  const focusDisclosure = () => { if (disclosure.current) disclosure.current.open = true; };
+  const catalog = <Catalog {...{ view, openSnapshot, onCatalog, focusDisclosure, pending, setPending }} />;
+  if (!snapshot) return <section className="repository-panel empty" aria-labelledby="empty-title">
+    <header className="panel-heading"><h1 id="empty-title">{view.catalog.length ? 'Выберите снимок' : 'Снимков пока нет'}</h1><span className="brand">CodeMap</span></header>
+    {catalog}
+  </section>;
+
+  const [owner, repo] = snapshot.repository.split('/');
+  return <section className="repository-panel" aria-labelledby="repository-title">
+    <header className="panel-heading">
+      <div className="repository-identity">
+        <h1 id="repository-title" title={snapshot.repository}><span className="repository-owner">{owner}/</span>{repo}</h1>
+        <span className="brand">CodeMap</span>
+      </div>
+      <Commit key={snapshot.sha} sha={snapshot.sha} />
+      <details className="repository-switch" ref={disclosure} onKeyDown={(event) => {
+        if (event.key !== 'Escape' || !event.currentTarget.open) return;
+        event.currentTarget.open = false;
+        event.currentTarget.querySelector('summary').focus();
+      }}>
+        <summary className="command switch-trigger" aria-label="Сменить репозиторий">
+          <span>Сменить<span className="switch-label-detail"> репозиторий</span></span><Icon name="chevron" className="switch-chevron" />
+        </summary>
+        {catalog}
+      </details>
+      <button className="command question-trigger" ref={panelTrigger} type="button" aria-controls="question-panel"
+        aria-expanded={panelOpen} onClick={openPanel}><Icon name="panel" /><span>Карта и вопросы</span></button>
+    </header>
+  </section>;
+}

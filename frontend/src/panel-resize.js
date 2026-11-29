@@ -1,7 +1,8 @@
-{
-  const handle = document.querySelector('.panel-resize');
+export function mountPanelResize(handle) {
   const workspace = handle.closest('.workspace');
   const graphCanvas = workspace.querySelector('.graph-canvas');
+  const listeners = new AbortController();
+  const options = { signal: listeners.signal };
   const storageKey = 'codemap.panel-width';
   let preferredWidth;
   let width;
@@ -55,7 +56,7 @@
     event.preventDefault();
     setWidth(widths[event.key]);
     saveWidth();
-  });
+  }, options);
 
   handle.addEventListener('pointerdown', (event) => {
     if (drag || event.button !== 0) return;
@@ -63,31 +64,32 @@
     handle.focus({ preventScroll: true });
     drag = { id: event.pointerId, x: event.clientX, width };
     // Keep the renderer the same size while the surrounding frame changes width.
-    const { width: graphWidth, height: graphHeight } = graphCanvas.getBoundingClientRect();
+    const { width: graphWidth, height: graphHeight } = graphCanvas?.getBoundingClientRect() ?? {};
     if (graphWidth && graphHeight) {
       workspace.style.setProperty('--graph-drag-width', `${graphWidth}px`);
       workspace.style.setProperty('--graph-drag-height', `${graphHeight}px`);
     }
     handle.setPointerCapture(drag.id);
     handle.dataset.resizing = '';
-  });
+  }, options);
 
   handle.addEventListener('pointermove', (event) => {
     if (event.pointerId === drag?.id) setWidth(drag.width + drag.x - event.clientX);
-  });
+  }, options);
 
   handle.addEventListener('pointerup', (event) => {
     if (event.pointerId !== drag?.id) return;
     finishDrag();
     saveWidth();
-  });
+  }, options);
 
   handle.addEventListener('lostpointercapture', (event) => {
     if (event.pointerId !== drag?.id) return;
     finishDrag();
     fitWidth();
-  });
+  }, options);
 
-  window.addEventListener('resize', fitWidth);
+  window.addEventListener('resize', fitWidth, options);
   fitWidth();
+  return () => { finishDrag(); listeners.abort(); };
 }

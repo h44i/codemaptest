@@ -22,64 +22,31 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
-import { flushSync } from 'react-dom';
-import { createRoot } from 'react-dom/client';
+import { Fragments, Icon } from './icons.jsx';
+import { followLink } from './api.js';
 
-const roots = new WeakMap();
-
-const iconAttributes = {
-  className: 'icon',
-  viewBox: '0 0 16 16',
-  fill: 'none',
-  stroke: 'currentColor',
-  strokeWidth: '1.25',
-  strokeLinecap: 'round',
-  strokeLinejoin: 'round',
-  'aria-hidden': true,
-};
-
-const fileIcon = (
-  <svg {...iconAttributes}>
-    <path d="M4 2h5l3 3v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1Z M9 2v3h3 M5.5 8h4 M5.5 10.5h4" />
-  </svg>
-);
-
-const externalIcon = (
-  <svg {...iconAttributes}>
-    <path d="M9 3h4v4 M13 3 7 9 M6.5 3.75H4a1 1 0 0 0-1 1V12a1 1 0 0 0 1 1h7.25a1 1 0 0 0 1-1V9.5" />
-  </svg>
-);
-
-function SourceItem({ source, children }) {
+function SourceItem({ source, openSource, children, heading = false }) {
   const lines = source.start_line === source.end_line
     ? String(source.start_line)
     : `${source.start_line}–${source.end_line}`;
 
   return (
     <li className="question-source">
-      <a className="command question-file-link" href={source.file_url}>
-        {fileIcon}<code className="question-source-path">{source.path}</code><code className="question-source-lines">{lines}</code>
+      <a className="command question-file-link" href={source.file_url} onClick={(event) => followLink(event, openSource)}>
+        <Icon name="file" />
+        {heading ? <h3 className="search-result-title">{source.path}</h3> : <code className="question-source-path">{source.path}</code>}
+        <code className="question-source-lines">{lines}</code>
       </a>
       <a className="command github-link question-github-link" href={source.github_url}
          target="_blank" rel="noopener noreferrer" aria-label={`Открыть на GitHub ${source.path}, строки ${lines}`}>
-        <span className="github-label">GitHub</span>{externalIcon}
+        <span className="github-label">GitHub</span><Icon name="external" />
       </a>
       {children}
     </li>
   );
 }
 
-function render(element, children) {
-  let root = roots.get(element);
-  if (!root) {
-    root = createRoot(element);
-    roots.set(element, root);
-  }
-  // The page reads the updated lists when managing scroll position and announcing results.
-  flushSync(() => root.render(children));
-}
-
-function Entry({ title, text, sources }) {
+function Entry({ title, text, sources, openSource }) {
   const fragments = text.split(/`([^`\n]+)`/);
   return (
     <article className="question-entry">
@@ -88,30 +55,30 @@ function Entry({ title, text, sources }) {
         index % 2 === 0 ? fragment : <code key={index}>{fragment}</code>
       ))}</p>
       <ul className="question-sources" aria-label="Источники" role="list">
-        {sources.map((source) => <SourceItem key={source.file_url} source={source} />)}
+        {sources.map((source) => <SourceItem key={source.file_url} source={source} openSource={openSource} />)}
       </ul>
     </article>
   );
 }
 
-export function renderHistoryEntries(element, entries) {
-  render(element, entries.map(({ id, question, answer, sources }, index) => (
-    <Entry key={id ?? `new-${index}`} title={question} text={answer ?? 'Недостаточно данных'} sources={sources} />
-  )));
+export function HistoryEntries({ entries, openSource }) {
+  return entries.map(({ id, question, answer, sources }, index) => (
+    <Entry key={id ?? `new-${index}`} title={question} text={answer ?? 'Недостаточно данных'} sources={sources} openSource={openSource} />
+  ));
 }
 
-export function renderMapEntries(element, groups) {
-  render(element, groups.map(({ name, description, sources }, index) => (
-    <Entry key={`${name}-${index}`} title={name} text={description} sources={sources} />
-  )));
+export function MapEntries({ groups, openSource }) {
+  return groups.map(({ name, description, sources }, index) => (
+    <Entry key={`${name}-${index}`} title={name} text={description} sources={sources} openSource={openSource} />
+  ));
 }
 
-export function renderSearchResults(element, hits) {
-  render(element, hits.map((hit) => (
-    <SourceItem key={hit.file_url} source={hit}>
-      <pre className="search-preview">{hit.text}</pre>
+export function SearchResults({ hits, openSource }) {
+  return hits.map((hit) => (
+    <SourceItem key={hit.file_url} source={hit} openSource={openSource} heading>
+      <pre className="search-preview"><code><Fragments parts={hit.fragments} /></code></pre>
     </SourceItem>
-  )));
+  ));
 }
 
 const guideSections = [
@@ -120,8 +87,8 @@ const guideSections = [
   ['reading_order', 'Порядок чтения', 'ol'],
 ];
 
-export function renderGuideResults(element, guide) {
-  render(element, guideSections.map(([key, title, List]) => {
+export function GuideResults({ guide, openSource }) {
+  return guideSections.map(([key, title, List]) => {
     const items = guide[key];
     if (!items.length) return null;
 
@@ -130,12 +97,12 @@ export function renderGuideResults(element, guide) {
         <h3>{title}</h3>
         <List className="question-sources" role="list">
           {items.map(({ source, description }) => (
-            <SourceItem key={source.file_url} source={source}>
+            <SourceItem key={source.file_url} source={source} openSource={openSource}>
               {description ? <p className="guide-description">{description}</p> : null}
             </SourceItem>
           ))}
         </List>
       </section>
     );
-  }));
+  });
 }

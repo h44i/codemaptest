@@ -1,0 +1,164 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { requestJson, withQuery } from './api.js';
+import { Header } from './catalog.jsx';
+import { AssistantPanel } from './panel.jsx';
+import { Workbench } from './workbench.jsx';
+import { mountPanelResize } from './panel-resize.js';
+
+const narrowViewport = matchMedia('(max-width: 60rem)');
+
+function currentCenter() {
+  return new URLSearchParams(location.search).get('view') === 'graph' ? 'graph' : 'code';
+}
+
+function App({ initial }) {
+  const [view, setView] = useState(initial);
+  const [narrow, setNarrow] = useState(narrowViewport.matches);
+  const [panelOpen, setPanelOpen] = useState(!narrowViewport.matches);
+  const [activeTab, setActiveTab] = useState('questions');
+  const [center, setCenter] = useState(currentCenter);
+  const [mobileView, setMobileView] = useState(initial.mobileView);
+  const [error, setError] = useState('');
+  const [pendingImport, setPendingImport] = useState(false);
+  const snapshot = useMemo(() => view.snapshot && ({ repository: view.snapshot.repository, sha: view.snapshot.sha }),
+    [view.snapshot?.repository, view.snapshot?.sha]);
+  const snapshotKey = snapshot ? `${snapshot.repository}@${snapshot.sha}` : '';
+  const panelTrigger = useRef(null);
+  const panel = useRef(null);
+  const resize = useRef(null);
+  const source = useRef(null);
+  const disclosure = useRef(null);
+  const sourceReturn = useRef(null);
+  const navigation = useRef(null);
+  const focusSource = useRef(false);
+  const currentView = useRef(view);
+  currentView.current = view;
+
+  useEffect(() => {
+    const update = (event) => setNarrow(event.matches);
+    narrowViewport.addEventListener('change', update);
+    return () => narrowViewport.removeEventListener('change', update);
+  }, []);
+  useEffect(() => { if (resize.current) return mountPanelResize(resize.current); }, [snapshotKey]);
+
+  useEffect(() => {
+    document.title = snapshot ? `${snapshot.repository} — CodeMap` : 'CodeMap';
+  }, [snapshotKey]);
+
+  useLayoutEffect(() => {
+    if (focusSource.current) {
+      focusSource.current = false;
+      const target = source.current ?? document.querySelector('.file-view .github-link');
+      target?.focus({ preventScroll: true });
+    }
+  }, [view.selected, center, mobileView, panelOpen]);
+
+  function openPanel() {
+    if (disclosure.current) disclosure.current.open = false;
+    setPanelOpen(true);
+    requestAnimationFrame(() => {
+      const recent = sourceReturn.current;
+      sourceReturn.current = null;
+      const targets = { questions: '#code-question', map: '#map-tab', search: '#code-search' };
+      if (recent?.isConnected && recent.getClientRects().length) recent.focus({ preventScroll: true });
+      else panel.current?.querySelector(targets[activeTab])?.focus({ preventScroll: true });
+    });
+  }
+
+  function closePanel() {
+    sourceReturn.current = null;
+    setPanelOpen(false);
+    panelTrigger.current?.focus({ preventScroll: true });
+  }
+
+  function routeFor(params) {
+    return withQuery(view.urls.index, { ...snapshot, file: view.selected?.path, ...params });
+  }
+
+  function selectCenter(mode) {
+    if (mode === center) return;
+    setCenter(mode);
+    setError('');
+    const range = view.selected?.range;
+    history.pushState(null, '', routeFor({
+      view: mode === 'graph' ? 'graph' : mobileView === 'tree' ? 'tree' : null,
+      start_line: range?.[0], end_line: range?.[1],
+    }));
+  }
+
+  function showTree() {
+    setMobileView('tree');
+    history.pushState(null, '', routeFor({ view: 'tree' }));
+    requestAnimationFrame(() => document.querySelector('.tree-link[aria-current="page"]')?.focus({ preventScroll: true }));
+  }
+
+  async function readPage(href) {
+    navigation.current?.abort();
+    const controller = new AbortController();
+    navigation.current = controller;
+    const target = new URL(currentView.current.urls.workspace);
+    target.search = new URL(href, location.href).search;
+    const { data } = await requestJson(target, { signal: controller.signal });
+    return controller.signal.aborted ? null : data;
+  }
+
+  async function openFile(href, link) {
+    setError('');
+    try {
+      const data = await readPage(href);
+      if (!data) return;
+      history.pushState(null, '', href);
+      setView(data);
+      setCenter('code');
+      setMobileView('file');
+      focusSource.current = true;
+      if (narrowViewport.matches && panelOpen) {
+        sourceReturn.current = link;
+        setPanelOpen(false);
+      }
+    } catch (error) { if (error.name !== 'AbortError') setError(error.message); }
+  }
+
+  useEffect(() => {
+    async function back() {
+      setError('');
+      try {
+        const data = await readPage(location.href);
+        if (!data) return;
+        setView(data);
+        setMobileView(data.mobileView);
+        setCenter(currentCenter());
+      } catch (error) { if (error.name !== 'AbortError') setError(error.message); }
+    }
+    window.addEventListener('popstate', back);
+    return () => { window.removeEventListener('popstate', back); navigation.current?.abort(); };
+  }, []);
+
+  async function openSnapshot(item) {
+    navigation.current?.abort();
+    const { data } = await requestJson(view.urls.open, { method: 'POST', body: item });
+    if (disclosure.current) disclosure.current.open = false;
+    history.pushState(null, '', withQuery(view.urls.index, item));
+    setView(data);
+    setMobileView('tree');
+    setActiveTab('questions');
+    setCenter('code');
+    setError('');
+    setPanelOpen(!narrowViewport.matches);
+    sourceReturn.current = null;
+  }
+
+  return <main className={`workspace${snapshot ? '' : ' workspace-empty'}`} data-mobile-view={mobileView} data-center-view={center}>
+    <Header {...{ view, openSnapshot, panelOpen, openPanel, panelTrigger, disclosure }} pending={pendingImport}
+      setPending={setPendingImport} onCatalog={(data) => setView((current) => ({ ...current, catalog: data.catalog }))} />
+    {snapshot && <>
+      <Workbench key={`workbench:${snapshotKey}`} {...{ view, snapshot, center, selectCenter, openFile, showTree, source, error }} />
+      <AssistantPanel key={`panel:${snapshotKey}`} {...{ snapshot, activeTab, setActiveTab, panel, resize, narrow }} urls={view.urls}
+        open={panelOpen} close={closePanel} openSource={openFile} />
+    </>}
+  </main>;
+}
+
+const boot = JSON.parse(document.getElementById('workspace-data').textContent);
+createRoot(document.getElementById('workspace-root')).render(<App initial={boot} />);

@@ -135,9 +135,10 @@ class RepositoryHistoryMapTest(unittest.TestCase):
         self.assertEqual(self.post_question(SECOND_QUESTION).status_code, 502)
         self.assertEqual(self.history().json(), saved)
 
-    def test_only_a_verified_citation_suffix_is_removed_from_the_answer_and_history(self):
+    def test_only_verified_citation_markers_are_removed_from_the_answer_and_history(self):
         cases = [
             ("Возвращает `number + 1` [{chunk_id}, 1-2].", "Возвращает `number + 1`."),
+            ("Сначала читает число [{chunk_id}, 1-2] и затем прибавляет единицу.", "Сначала читает число и затем прибавляет единицу."),
             ("Пример `[{chunk_id}, 1-2]`.", None),
             ("Пример списка [{chunk_id}, 1, 2].", None),
             ("Возвращает number + 1 [{chunk_id}, 1-3].", None),
