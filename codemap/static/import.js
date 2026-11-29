@@ -1,23 +1,73 @@
 const form = document.querySelector('.import-form');
 const importButton = form.querySelector('.import-button');
-const importStatus = document.querySelector('.loading');
+const importStatus = form.parentElement.querySelector('.import-status');
 const importError = form.querySelector('.error');
+const importInput = form.elements.url;
+const openImportedSnapshot = form.parentElement.querySelector('.open-imported-snapshot');
+const importStages = {
+  queued: 'Ожидаем начала импорта…',
+  cloning: 'Получаем снимок репозитория…',
+  reading: 'Читаем исходные файлы…',
+  saving: 'Сохраняем снимок…',
+};
 
-form.addEventListener('submit', (event) => {
+function setImportBusy(busy) {
+  importButton.disabled = busy;
+  if (busy) form.setAttribute('aria-busy', 'true');
+  else form.removeAttribute('aria-busy');
+}
+
+async function fetchImport(url, options) {
+  const response = await fetch(url, { cache: 'no-store', ...options });
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data) {
+    throw new Error(typeof data?.detail === 'string' ? data.detail : 'Не удалось запустить или проверить импорт.');
+  }
+  return { data, location: response.headers.get('Location') };
+}
+
+form.addEventListener('submit', async (event) => {
+  if (!form.dataset.startUrl) return;
+  event.preventDefault();
   if (importButton.disabled) {
-    event.preventDefault();
     return;
   }
-  importButton.disabled = true;
-  form.setAttribute('aria-busy', 'true');
-  if (importError) importError.hidden = true;
-  importStatus.textContent = 'Получаем снимок репозитория…';
+  setImportBusy(true);
+  importError.hidden = true;
+  importInput.removeAttribute('aria-invalid');
+  importInput.setAttribute('aria-describedby', 'import-hint');
+  importStatus.textContent = importStages.queued;
+  try {
+    const { data, location: statusUrl } = await fetchImport(form.dataset.startUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: importInput.value }),
+    });
+    let job = data;
+    while (job.stage !== 'ready' && job.stage !== 'failed') {
+      const message = importStages[job.stage];
+      if (!message || !statusUrl) throw new Error('Не удалось проверить состояние импорта.');
+      if (importStatus.textContent !== message) importStatus.textContent = message;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      job = (await fetchImport(statusUrl)).data;
+    }
+    if (job.stage === 'failed') throw new Error(job.message || 'Не удалось импортировать репозиторий.');
+    importStatus.textContent = 'Открываем готовый снимок…';
+    openImportedSnapshot.elements.repository.value = job.repository;
+    openImportedSnapshot.elements.sha.value = job.sha;
+    openImportedSnapshot.submit();
+  } catch (error) {
+    importStatus.textContent = '';
+    importError.textContent = error.message || 'Не удалось запустить импорт.';
+    importError.hidden = false;
+    importInput.setAttribute('aria-describedby', 'import-hint import-error');
+    setImportBusy(false);
+  }
 });
 
-window.addEventListener('pageshow', () => {
-  importButton.disabled = false;
-  form.removeAttribute('aria-busy');
-  if (importError) importError.hidden = false;
+window.addEventListener('pageshow', (event) => {
+  if (!event.persisted) return;
+  setImportBusy(false);
   importStatus.textContent = '';
 });
 

@@ -22,6 +22,13 @@ class Snapshot:
 
 
 @dataclass(frozen=True)
+class SnapshotSummary:
+    repository: str
+    sha: str
+    active: bool
+
+
+@dataclass(frozen=True)
 class SearchChunk:
     id: int
     path: str
@@ -111,6 +118,19 @@ def initialize(database: Path) -> None:
                 source TEXT NOT NULL,
                 PRIMARY KEY (snapshot_id, path)
             );
+            CREATE TABLE IF NOT EXISTS snapshot_archive (
+                id INTEGER PRIMARY KEY,
+                repository TEXT NOT NULL,
+                sha TEXT NOT NULL,
+                UNIQUE (repository, sha)
+            );
+            CREATE TABLE IF NOT EXISTS archived_source (
+                archive_id INTEGER NOT NULL REFERENCES snapshot_archive(id) ON DELETE CASCADE,
+                position INTEGER NOT NULL,
+                path TEXT NOT NULL,
+                source TEXT NOT NULL,
+                PRIMARY KEY (archive_id, path)
+            );
             CREATE VIRTUAL TABLE IF NOT EXISTS source_chunk USING fts5(
                 path UNINDEXED,
                 start_line UNINDEXED,
@@ -139,9 +159,12 @@ def initialize(database: Path) -> None:
             index_files(connection, (SourceFile(*row) for row in files))
 
 
+def _active_identity(connection: sqlite3.Connection) -> tuple[str, str] | None:
+    return connection.execute("SELECT repository, sha FROM snapshot WHERE id = 1").fetchone()
+
+
 def require_snapshot(connection: sqlite3.Connection, repository: str, sha: str) -> None:
-    identity = connection.execute("SELECT repository, sha FROM snapshot WHERE id = 1").fetchone()
-    if identity != (repository, sha):
+    if _active_identity(connection) != (repository, sha):
         raise StaleSnapshot
 
 
@@ -297,7 +320,7 @@ def map_chunks(database: Path, repository: str, sha: str) -> list[SearchChunk]:
 def active_snapshot(database: Path, selected_path: str | None = None) -> Snapshot | None:
     with closing(connect(database)) as connection, connection:
         connection.execute("BEGIN")
-        identity = connection.execute("SELECT repository, sha FROM snapshot WHERE id = 1").fetchone()
+        identity = _active_identity(connection)
         if identity is None:
             return None
         rows = connection.execute("SELECT path FROM source_file WHERE snapshot_id = 1 ORDER BY path")
@@ -329,17 +352,85 @@ def snapshot_python_files(database: Path, repository: str, sha: str) -> list[Sou
             """)]
 
 
-def save_snapshot(database: Path, repository: str, sha: str, files: list[SourceFile]) -> None:
+def list_snapshots(database: Path) -> list[SnapshotSummary]:
+    with closing(connect(database)) as connection:
+        return [
+            SnapshotSummary(repository, sha, bool(active))
+            for repository, sha, active, _ in connection.execute("""
+                SELECT repository, sha, 1 AS active, id FROM snapshot
+                UNION ALL
+                SELECT repository, sha, 0, id FROM snapshot_archive
+                ORDER BY active DESC, id DESC
+                """)
+        ]
+
+
+def cache_snapshot(database: Path, repository: str, sha: str, files: list[SourceFile]) -> None:
     with closing(connect(database)) as connection, connection:
         connection.execute("BEGIN IMMEDIATE")
-        identity = connection.execute("SELECT repository, sha FROM snapshot WHERE id = 1").fetchone()
-        if identity == (repository, sha):
+        if _active_identity(connection) == (repository, sha):
             return
-        connection.execute("DELETE FROM source_chunk")
-        connection.execute("DELETE FROM snapshot WHERE id = 1")
-        connection.execute("INSERT INTO snapshot (id, repository, sha) VALUES (1, ?, ?)", (repository, sha))
+        archive = connection.execute("""
+            INSERT INTO snapshot_archive (repository, sha) VALUES (?, ?)
+            ON CONFLICT (repository, sha) DO NOTHING RETURNING id
+            """, (repository, sha)).fetchone()
+        if archive is None:
+            return
         connection.executemany(
-            "INSERT INTO source_file (snapshot_id, path, source) VALUES (1, ?, ?)",
-            [(file.path, file.text) for file in files],
+            "INSERT INTO archived_source (archive_id, position, path, source) VALUES (?, ?, ?, ?)",
+            ((archive[0], position, file.path, file.text) for position, file in enumerate(files)),
         )
-        index_files(connection, files)
+
+
+def _replace_active_snapshot(
+    connection: sqlite3.Connection, identity: tuple[str, str], files: list[SourceFile],
+    active: tuple[str, str] | None,
+) -> None:
+    if active is not None:
+        connection.execute("DELETE FROM snapshot_archive WHERE repository = ? AND sha = ?", active)
+        archive_id = connection.execute(
+            "INSERT INTO snapshot_archive (repository, sha) VALUES (?, ?)", active,
+        ).lastrowid
+        # Preserve file order so FTS row IDs and tie-breaking are stable when reopening the snapshot.
+        connection.execute("""
+            INSERT INTO archived_source (archive_id, position, path, source)
+            SELECT ?, rowid, path, source FROM source_file WHERE snapshot_id = 1
+            """, (archive_id,))
+    connection.execute("DELETE FROM source_chunk")
+    connection.execute("DELETE FROM snapshot WHERE id = 1")
+    connection.execute("INSERT INTO snapshot (id, repository, sha) VALUES (1, ?, ?)", identity)
+    connection.executemany(
+        "INSERT INTO source_file (snapshot_id, path, source) VALUES (1, ?, ?)",
+        ((file.path, file.text) for file in files),
+    )
+    index_files(connection, files)
+    connection.execute("DELETE FROM snapshot_archive WHERE repository = ? AND sha = ?", identity)
+
+
+def save_snapshot(database: Path, repository: str, sha: str, files: list[SourceFile]) -> None:
+    identity = (repository, sha)
+    with closing(connect(database)) as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
+        active = _active_identity(connection)
+        if active != identity:
+            _replace_active_snapshot(connection, identity, files, active)
+
+
+def activate_snapshot(database: Path, repository: str, sha: str) -> None:
+    identity = (repository, sha)
+    with closing(connect(database)) as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
+        active = _active_identity(connection)
+        if active == identity:
+            return
+        archive = connection.execute(
+            "SELECT id FROM snapshot_archive WHERE repository = ? AND sha = ?", identity,
+        ).fetchone()
+        if archive is None:
+            raise StaleSnapshot
+        files = [
+            SourceFile(*row) for row in connection.execute("""
+                SELECT path, source FROM archived_source WHERE archive_id = ? ORDER BY position
+                """, archive)
+        ]
+        _replace_active_snapshot(connection, identity, files, active)

@@ -29,7 +29,7 @@
   {% endmacro %}
   {% macro import_panel() %}
     <div class="import-panel">
-      <form class="import-form" method="post" action="{{ import_action }}" novalidate>
+      <form class="import-form" method="post" action="{{ import_action }}" data-start-url="{{ start_import_url }}" novalidate>
         <label for="repo-url">URL репозитория GitHub</label>
         <div class="form-row">
           <input id="repo-url" name="url" type="url" maxlength="300" spellcheck="false" autocomplete="off"
@@ -42,9 +42,36 @@
           <span>Пример <code>https://github.com/pallets/click</code></span>
           <span>До {{ max_files }} файлов и 2 МБ текста</span>
         </p>
-        {% if message %}<p id="import-error" class="error" role="alert">{{ message }}</p>{% endif %}
+        <p id="import-error" class="error" role="alert"{% if not message %} hidden{% endif %}>{{ message }}</p>
       </form>
-      <p class="loading" role="status"></p>
+      <p class="loading import-status" role="status"></p>
+      <form class="open-imported-snapshot" method="post" action="{{ open_snapshot_url }}" hidden>
+        <input type="hidden" name="repository"><input type="hidden" name="sha">
+      </form>
+      {% if catalog|length > 1 or (catalog and not snapshot) %}
+        <section class="snapshot-catalog" aria-labelledby="snapshot-catalog-title">
+          <h2 id="snapshot-catalog-title">Сохранённые снимки</h2>
+          <ul role="list">
+            {% for item in catalog %}
+              <li>
+                {% if item.active %}
+                  <span class="snapshot-open" aria-current="true">
+                    <span>{{ item.repository }}</span><code>{{ item.sha[:7] }}</code>
+                  </span>
+                {% else %}
+                  <form method="post" action="{{ open_snapshot_url }}">
+                    <input type="hidden" name="repository" value="{{ item.repository }}">
+                    <input type="hidden" name="sha" value="{{ item.sha }}">
+                    <button class="command snapshot-open" type="submit" title="{{ item.sha }}">
+                      <span>{{ item.repository }}</span><code>{{ item.sha[:7] }}</code>
+                    </button>
+                  </form>
+                {% endif %}
+              </li>
+            {% endfor %}
+          </ul>
+        </section>
+      {% endif %}
     </div>
   {% endmacro %}
   <main class="workspace{% if not snapshot %} workspace-empty{% endif %}" data-mobile-view="{{ mobile_view }}">
@@ -221,6 +248,9 @@
         </div>
         <div id="map-content" class="question-tab-panel" role="tabpanel" aria-labelledby="map-tab" hidden>
           <div class="question-body" role="region" aria-label="Карта репозитория" tabindex="0">
+            <p class="loading map-status" role="status"></p>
+            <p class="error map-error" role="alert" hidden></p>
+            <button class="command map-action" type="button" hidden>Построить карту</button>
             <section class="repository-guide" aria-labelledby="guide-title">
               <h2 id="guide-title">Путеводитель</h2>
               <p class="loading guide-status" role="status"></p>
@@ -228,9 +258,6 @@
               <button class="command guide-retry" type="button" hidden>Повторить</button>
               <div class="guide-entries"></div>
             </section>
-            <p class="loading map-status" role="status"></p>
-            <p class="error map-error" role="alert" hidden></p>
-            <button class="command map-action" type="button" hidden>Построить карту</button>
             <div class="question-entries"></div>
           </div>
         </div>

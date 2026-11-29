@@ -1,11 +1,9 @@
 import os
 import sqlite3
-import subprocess
 from collections.abc import Iterator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import Annotated, Literal
 
 from fastapi import FastAPI, Form, HTTPException, Query, Request, Response
@@ -17,7 +15,7 @@ from pygments.lexers.python import PythonLexer
 from pygments.token import Comment, Keyword, Name, Operator, String
 from starlette.concurrency import run_in_threadpool
 
-from codemap import dependencies, guide, qa, repository, search, storage
+from codemap import dependencies, guide, import_jobs, qa, repository, search, storage
 
 PACKAGE = Path(__file__).resolve().parent
 DEFAULT_DATABASE = PACKAGE.parent / "data" / "codemap.sqlite3"
@@ -49,6 +47,10 @@ class QuestionRequest(SnapshotIdentity):
 class SearchRequest(SnapshotIdentity):
     query: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=qa.QUESTION_LIMIT)]
     mode: Literal["text", "semantic"] = "text"
+
+
+class ImportRequest(BaseModel):
+    url: str = Field(max_length=300)
 
 
 class AnswerSource(BaseModel):
@@ -245,9 +247,13 @@ def guide_items(
 
 def create_app(database: Path = DEFAULT_DATABASE) -> FastAPI:
     @asynccontextmanager
-    async def lifespan(_: FastAPI):
+    async def lifespan(application: FastAPI):
         await run_in_threadpool(storage.initialize, database)
-        yield
+        jobs = application.state.import_jobs = import_jobs.ImportJobs(database)
+        try:
+            yield
+        finally:
+            await run_in_threadpool(jobs.close)
 
     app = FastAPI(title="CodeMap", lifespan=lifespan)
     app.mount("/static", StaticFiles(directory=PACKAGE / "static"), name="static")
@@ -296,6 +302,9 @@ def create_app(database: Path = DEFAULT_DATABASE) -> FastAPI:
                 "mobile_view": mobile_view,
                 "index_url": request.url_for("index"),
                 "import_action": import_action,
+                "start_import_url": request.url_for("start_background_import"),
+                "open_snapshot_url": request.url_for("open_snapshot"),
+                "catalog": storage.list_snapshots(database),
                 "question_action": request.url_for("question"),
                 "history_url": request.url_for("get_question_history"),
                 "map_url": request.url_for("get_repository_map"),
@@ -409,17 +418,39 @@ def create_app(database: Path = DEFAULT_DATABASE) -> FastAPI:
             return render(request, url=url, message=error.errors()[0]["msg"], status=422)
 
         try:
-            with TemporaryDirectory(prefix="codemap-") as temporary:
-                checkout = repository.clone_repository(remote, Path(temporary))
-                sha = repository.snapshot_sha(checkout)
-                files = repository.read_sources(checkout, sha)
+            sha, files = import_jobs.load_snapshot(remote)
             storage.save_snapshot(database, remote.name, sha, files)
         except repository.ImportFailure as error:
             return render(request, url=url, message=str(error), status=error.status_code)
-        except (OSError, subprocess.SubprocessError):
-            return render(request, url=url, message="Не удалось прочитать снимок Git. Повторите импорт.", status=502)
         except sqlite3.Error:
             return render(request, url=url, message="Не удалось сохранить снимок в SQLite. Повторите импорт.", status=503)
+        return RedirectResponse(request.url_for("index"), status_code=303)
+
+    @app.post("/import/jobs", status_code=202)
+    def start_background_import(request: Request, response: Response, payload: ImportRequest) -> import_jobs.ImportJob:
+        try:
+            remote = repository.Repository(name=payload.url)
+            job = request.app.state.import_jobs.start(remote)
+        except ValidationError as error:
+            raise HTTPException(422, error.errors()[0]["msg"]) from error
+        except repository.ImportFailure as error:
+            raise HTTPException(error.status_code, str(error)) from error
+        response.headers["Location"] = str(request.url_for("background_import_status", job_id=job.id))
+        response.headers["Cache-Control"] = "no-store"
+        return job
+
+    @app.get("/import/jobs/{job_id}")
+    def background_import_status(request: Request, response: Response, job_id: str) -> import_jobs.ImportJob:
+        job = request.app.state.import_jobs.get(job_id)
+        if job is None:
+            raise HTTPException(404, "Задача импорта недоступна. Повторите импорт.")
+        response.headers["Cache-Control"] = "no-store"
+        return job
+
+    @app.post("/snapshots/open")
+    def open_snapshot(request: Request, snapshot: Annotated[SnapshotIdentity, Form()]):
+        with snapshot_errors():
+            storage.activate_snapshot(database, snapshot.repository, snapshot.sha)
         return RedirectResponse(request.url_for("index"), status_code=303)
 
     return app
