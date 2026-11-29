@@ -206,6 +206,28 @@ def snapshot_errors() -> Iterator[None]:
         raise HTTPException(503, "Не удалось получить или сохранить результат в SQLite. Повторите запрос.") from error
 
 
+PLANNED_CHUNK_LIMIT = 10
+PLANNED_PATH_CHUNKS = 3
+
+
+def planned_chunks(database: Path, question: QuestionRequest, found: list[storage.SearchChunk]) -> list[storage.SearchChunk]:
+    """Дополняет обычный поиск файлами и словами, которые выбрала модель по списку файлов проекта."""
+    paths = storage.snapshot_paths(database, question.repository, question.sha)
+    try:
+        plan = qa.plan_search(question.question, paths)
+    except (qa.ModelUnavailable, qa.InvalidModelResponse):
+        return found  # планирование необязательно: ошибка ключа или сети всё равно проявится при ответе
+    known = set(paths)
+    chosen = [path for path in dict.fromkeys(plan.paths) if path in known]
+    by_path = storage.chunks_for_paths(database, question.repository, question.sha, chosen, PLANNED_PATH_CHUNKS)
+    words = qa.search_query(" ".join(plan.keywords))
+    by_words = (
+        storage.search_snapshot(database, question.repository, question.sha, words, limit=4, include_bases=False)
+        if words else []
+    )
+    return list(dict.fromkeys([*found[:3], *by_path, *by_words, *found[3:]]))[:PLANNED_CHUNK_LIMIT]
+
+
 def question_steps(request: Request, question: QuestionRequest, database: Path) -> Iterator[str | QuestionResponse]:
     answer = None
     sources = []
@@ -214,6 +236,8 @@ def question_steps(request: Request, question: QuestionRequest, database: Path) 
         chunks = search.retrieve(
             database, question.repository, question.sha, question.question, mode=question.retrieval_mode,
         ).hits
+        if qa.planning_enabled():
+            chunks = planned_chunks(database, question, chunks)
         if chunks:
             yield "generating"
             result = qa.ask_ollama(question.question, chunks)

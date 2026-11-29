@@ -261,6 +261,29 @@ def search_snapshot(
         return list(ranked)[:limit]
 
 
+def snapshot_paths(database: Path, repository: str, sha: str) -> list[str]:
+    with closing(connect(database)) as connection, connection:
+        connection.execute("BEGIN")
+        require_snapshot(connection, repository, sha)
+        return [row[0] for row in connection.execute("SELECT DISTINCT path FROM source_chunk ORDER BY path")]
+
+
+def chunks_for_paths(
+    database: Path, repository: str, sha: str, paths: list[str], per_path: int,
+) -> list[SearchChunk]:
+    with closing(connect(database)) as connection, connection:
+        connection.execute("BEGIN")
+        require_snapshot(connection, repository, sha)
+        return [
+            SearchChunk(*row)
+            for path in paths
+            for row in connection.execute("""
+                SELECT rowid, path, start_line, end_line, source
+                FROM source_chunk WHERE path = ? ORDER BY rowid LIMIT ?
+                """, (path, per_path))
+        ]
+
+
 def all_search_chunks(database: Path, repository: str, sha: str) -> list[SearchChunk]:
     with closing(connect(database)) as connection, connection:
         connection.execute("BEGIN")
