@@ -1,4 +1,5 @@
 import json
+import re
 import os
 import sqlite3
 from collections.abc import Iterator
@@ -94,6 +95,7 @@ class SearchHit(AnswerSource):
 
 class SearchResponse(BaseModel):
     hits: list[SearchHit]
+    also_searched: list[str] = []
     semantic_available: bool
     mode_used: str
     fallback: bool
@@ -227,6 +229,7 @@ def snapshot_errors() -> Iterator[None]:
         raise HTTPException(503, "Не удалось получить или сохранить результат в SQLite. Повторите запрос.") from error
 
 
+SEARCH_EXPANSION_TIMEOUT = 20
 PLANNED_CHUNK_LIMIT = 10
 PLANNED_PATH_CHUNKS = 3
 DETAILED_CHUNK_LIMIT = 16
@@ -539,13 +542,31 @@ def create_app(database: Path = DEFAULT_DATABASE) -> FastAPI:
             for entry in entries
         ]
 
+    keyword_cache: dict[tuple, list[str]] = {}
+
+    def model_keywords(query: SearchRequest) -> list[str]:
+        """Русский запрос модель переводит в слова, которые стоят в коде («датакласс» -> dataclass). Сбой не мешает поиску."""
+        if not re.search(r"[а-яё]", query.query.casefold()) or qa.provider_problem() or not qa.planning_enabled():
+            return []
+        key = (query.repository, query.sha, query.query.casefold(), qa.provider())
+        if key not in keyword_cache:
+            try:
+                paths = storage.snapshot_paths(database, query.repository, query.sha)
+                keyword_cache[key] = qa.plan_search(query.query, paths, timeout=SEARCH_EXPANSION_TIMEOUT).keywords
+            except (qa.ModelUnavailable, qa.InvalidModelResponse):
+                return []
+            if len(keyword_cache) > 200:
+                keyword_cache.pop(next(iter(keyword_cache)))
+        return keyword_cache[key]
+
     @app.get("/search", response_model=SearchResponse)
     def search_snapshot(
         request: Request, response: Response, query: Annotated[SearchRequest, Query()],
     ) -> SearchResponse:
         response.headers["Cache-Control"] = "no-store"
         with snapshot_errors():
-            retrieval = search.retrieve(database, query.repository, query.sha, query.query, mode=query.mode)
+            extra = model_keywords(query)
+            retrieval = search.retrieve(database, query.repository, query.sha, query.query, mode=query.mode, extra=extra)
             chunks = retrieval.hits
             storage.check_snapshot(database, query.repository, query.sha)
         ranges = [storage.SourceRange(chunk.path, chunk.start_line, chunk.end_line) for chunk in chunks]
@@ -556,7 +577,7 @@ def create_app(database: Path = DEFAULT_DATABASE) -> FastAPI:
             ))
                   for source, chunk in zip(sources, chunks, strict=True)],
             semantic_available=bool(os.getenv("CODEMAP_EMBEDDING_MODEL", "").strip()),
-            mode_used=retrieval.mode_used, fallback=retrieval.fallback,
+            mode_used=retrieval.mode_used, fallback=retrieval.fallback, also_searched=qa.clean_terms(extra),
         )
 
     @app.get("/guide", response_model=GuideResponse)

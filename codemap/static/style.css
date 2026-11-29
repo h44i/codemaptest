@@ -1073,3 +1073,6 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .model-detail { color: var(--muted); font-size: .8125rem; }
 .model-option[data-ready='false'] .model-detail { color: var(--syntax-string); }
 @media (max-width: 40rem) { .model-label { display: none; } }
+
+.search-also { margin: 0 var(--edge) .5rem; font-size: .8125rem; color: var(--muted); overflow-wrap: anywhere; }
+.search-also code { color: var(--ink); }

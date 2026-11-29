@@ -7,6 +7,7 @@ from urllib.request import Request, urlopen
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
+from codemap.glossary import expand as expand_russian
 from codemap.storage import SearchChunk
 
 
@@ -67,15 +68,6 @@ cli, app) и основные модули в порядке вызова. Ес�
 предыдущего. Пути бери только из списка, без выдумок.
 """
 PLAN_FILE_LIMIT = 300
-
-RUSSIAN_CODE_TERMS = (
-    (("преобраз", "конверт", "привод", "привест"), ("convert", "cast", "type_cast_value")),
-    (("разбор", "разбира", "парс"), ("parse", "parser")),
-    (("опци", "параметр"), ("option", "parameter")),
-    (("аргумент",), ("argument", "arg")),
-    (("значен",), ("value",)),
-    (("целочис", "целое", "целых", "целый", "целым", "целого"), ("int", "integer", "intparamtype")),
-)
 
 STOP_WORDS = {"где", "как", "какая", "какой", "какие", "когда", "куда", "что", "чем", "это", "the"}
 INLINE_CITATION = re.compile(r"[ \t]+\[([0-9]+),[ \t]*([0-9]+)[ \t]*[-–][ \t]*([0-9]+)\](?:[ \t]+(?=[.!?…]))?")
@@ -177,18 +169,23 @@ class InvalidModelResponse(Exception):
     pass
 
 
-def search_query(question: str) -> str:
+def clean_terms(terms: list[str] | tuple[str, ...], limit: int = 12) -> list[str]:
+    """Слова, которые предложила модель: только буквы, цифры и подчёркивание, без служебных символов поиска."""
+    cleaned = []
+    for term in terms:
+        text = " ".join(re.findall(r"\w+", str(term)))[:60]
+        if len(text) >= 2 and text not in cleaned:
+            cleaned.append(text)
+    return cleaned[:limit]
+
+
+def search_query(question: str, extra: list[str] | tuple[str, ...] = ()) -> str:
     words = [
         word for word in re.findall(r"[^\W_]+", question.casefold())
         if len(word) >= 3 and word not in STOP_WORDS
     ]
-    expansions = [
-        term
-        for prefixes, alternatives in RUSSIAN_CODE_TERMS
-        if any(word.startswith(prefixes) for word in words)
-        for term in alternatives
-    ]
-    terms = dict.fromkeys((*expansions, *words[:24]))
+    expansions = expand_russian(words)
+    terms = dict.fromkeys((*clean_terms(extra), *expansions, *words[:24]))
     return " OR ".join(f'"{term}"' for term in terms)
 
 
@@ -324,6 +321,7 @@ Model = TypeVar("Model", bound=BaseModel)
 
 def request_ollama(
     schema: type[Model], system_prompt: str, prompt: dict, *, context_length: int, output_length: int,
+    timeout: int | None = None,
 ) -> Model:
     payload = {
         "model": local_model(),
@@ -344,7 +342,7 @@ def request_ollama(
             data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
             headers={"Content-Type": "application/json"},
         )
-        with urlopen(request, timeout=300) as response:
+        with urlopen(request, timeout=timeout or 300) as response:
             raw = response.read(1_000_000)
     except HTTPError as error:
         if error.code == 404:
@@ -382,6 +380,7 @@ def llm_api_key() -> str:
 
 def request_model(
     schema: type[Model], system_prompt: str, prompt: dict, *, context_length: int, output_length: int, example: dict,
+    timeout: int | None = None,
 ) -> Model:
     """Единственная точка, где приложение разговаривает с моделью: остальной код не знает, какая она."""
     if problem := provider_problem():
@@ -390,10 +389,13 @@ def request_model(
         def call() -> Model:
             return request_ollama(
                 schema, system_prompt, prompt, context_length=context_length, output_length=output_length,
+                timeout=timeout,
             )
     else:
         def call() -> Model:
-            return request_openai_compatible(schema, system_prompt, prompt, output_length=output_length, example=example)
+            return request_openai_compatible(
+                schema, system_prompt, prompt, output_length=output_length, example=example, timeout=timeout,
+            )
     # Models occasionally return blank or truncated JSON; one retry is cheap and fixes most of these.
     try:
         return call()
@@ -403,6 +405,7 @@ def request_model(
 
 def request_openai_compatible(
     schema: type[Model], system_prompt: str, prompt: dict, *, output_length: int, example: dict,
+    timeout: int | None = None,
 ) -> Model:
     base_url = os.getenv("CODEMAP_LLM_BASE_URL", "").strip().rstrip("/") or DEFAULT_LLM_BASE_URL
     # DeepSeek's JSON mode needs the word "json" and an example in the prompt; the schema is enforced below.
@@ -433,7 +436,7 @@ def request_openai_compatible(
             data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
             headers={"Content-Type": "application/json", "Authorization": f"Bearer {llm_api_key()}"},
         )
-        with urlopen(request, timeout=120) as response:
+        with urlopen(request, timeout=timeout or 120) as response:
             raw = response.read(1_000_000)
     except HTTPError as error:
         raise ModelUnavailable(API_ERRORS.get(error.code, f"Сервис модели ответил ошибкой {error.code}.")) from error
@@ -468,10 +471,12 @@ def planning_enabled() -> bool:
     return os.getenv("CODEMAP_PLANNING", "").strip().lower() not in {"0", "false", "no"}
 
 
-def plan_search(question: str, paths: list[str], previous: str | None = None) -> ModelPlan:
+def plan_search(
+    question: str, paths: list[str], previous: str | None = None, timeout: int | None = None,
+) -> ModelPlan:
     prompt = {"question": question, "files": [path[:200] for path in paths[:PLAN_FILE_LIMIT]]}
     if previous:
         prompt["previous_question"] = previous[:300]
     return request_model(
-        ModelPlan, PLAN_PROMPT, prompt, context_length=4096, output_length=300, example=PLAN_EXAMPLE,
+        ModelPlan, PLAN_PROMPT, prompt, context_length=4096, output_length=300, example=PLAN_EXAMPLE, timeout=timeout,
     )
