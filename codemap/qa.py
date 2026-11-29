@@ -2,7 +2,7 @@ import json
 import os
 import re
 from typing import Annotated, TypeVar
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
@@ -78,8 +78,17 @@ class ModelMap(BaseModel):
     groups: list[ModelMapGroup] = Field(min_length=1, max_length=6)
 
 
+ANSWER_EXAMPLE = {"answer": "Короткий ответ.", "citations": [{"chunk_id": 1, "start_line": 3, "end_line": 4}]}
+MAP_EXAMPLE = {"groups": [{
+    "name": "Название группы", "description": "Что делает эта часть проекта.",
+    "citations": [{"chunk_id": 1, "start_line": 1, "end_line": 2}],
+}]}
+
+
 class ModelUnavailable(Exception):
-    pass
+    def __init__(self, reason: str | None = None):
+        super().__init__(reason)
+        self.reason = reason
 
 
 class InvalidModelResponse(Exception):
@@ -126,8 +135,9 @@ def ask_ollama(question: str, chunks: list[SearchChunk]) -> ModelAnswer:
         }
         for chunk in chunks
     ]
-    return request_ollama(
-        ModelAnswer, SYSTEM_PROMPT, {"question": question, "chunks": context}, context_length=8192, output_length=500,
+    return request_model(
+        ModelAnswer, SYSTEM_PROMPT, {"question": question, "chunks": context},
+        context_length=8192, output_length=500, example=ANSWER_EXAMPLE,
     )
 
 
@@ -144,7 +154,9 @@ def map_ollama(chunks: list[SearchChunk]) -> ModelMap:
         }
         for chunk in chunks
     ]
-    return request_ollama(ModelMap, MAP_PROMPT, {"chunks": context}, context_length=16384, output_length=1600)
+    return request_model(
+        ModelMap, MAP_PROMPT, {"chunks": context}, context_length=16384, output_length=1600, example=MAP_EXAMPLE,
+    )
 
 
 Model = TypeVar("Model", bound=BaseModel)
@@ -181,4 +193,83 @@ def request_ollama(
         content = json.loads(raw)["message"]["content"]
         return schema.model_validate_json(content)
     except (KeyError, TypeError, ValidationError, ValueError) as error:
+        raise InvalidModelResponse from error
+
+
+DEFAULT_LLM_BASE_URL = "https://api.deepseek.com"
+DEFAULT_LLM_MODEL = "deepseek-flash"
+API_ERRORS = {
+    401: "Ключ API не принят. Проверьте ключ в settings.env и перезапустите программу.",
+    402: "На балансе API недостаточно средств. Пополните баланс на платформе провайдера.",
+    403: "Доступ к API запрещён. Проверьте ключ и доступность сервиса в вашей стране.",
+    429: "Слишком много запросов к API. Повторите чуть позже.",
+}
+
+
+def llm_api_key() -> str:
+    return os.getenv("CODEMAP_LLM_API_KEY", "").strip()
+
+
+def request_model(
+    schema: type[Model], system_prompt: str, prompt: dict, *, context_length: int, output_length: int, example: dict,
+) -> Model:
+    if not llm_api_key():
+        if os.getenv("CODEMAP_PORTABLE"):
+            raise ModelUnavailable(
+                "Ключ API не задан. Вставьте ключ DeepSeek в файл settings.env рядом с CodeMap.exe "
+                "и перезапустите программу."
+            )
+        return request_ollama(
+            schema, system_prompt, prompt, context_length=context_length, output_length=output_length,
+        )
+    # Providers occasionally return blank or truncated JSON; one retry is cheap and fixes most of these.
+    try:
+        return request_openai_compatible(schema, system_prompt, prompt, output_length=output_length, example=example)
+    except InvalidModelResponse:
+        return request_openai_compatible(schema, system_prompt, prompt, output_length=output_length, example=example)
+
+
+def request_openai_compatible(
+    schema: type[Model], system_prompt: str, prompt: dict, *, output_length: int, example: dict,
+) -> Model:
+    base_url = os.getenv("CODEMAP_LLM_BASE_URL", "").strip().rstrip("/") or DEFAULT_LLM_BASE_URL
+    # DeepSeek's JSON mode needs the word "json" and an example in the prompt; the schema is enforced below.
+    instructions = (
+        f"{system_prompt}\nВерни ответ только как json-объект без пояснений вне него. "
+        f"Схема json: {json.dumps(schema.model_json_schema(), ensure_ascii=False)}\n"
+        f"Пример формата: {json.dumps(example, ensure_ascii=False)}"
+    )
+    payload = {
+        "model": os.getenv("CODEMAP_LLM_MODEL", "").strip() or DEFAULT_LLM_MODEL,
+        "stream": False,
+        "temperature": 0,
+        "max_tokens": output_length,
+        "response_format": {"type": "json_object"},
+        "messages": [
+            {"role": "system", "content": instructions},
+            {"role": "user", "content": json.dumps(prompt, ensure_ascii=False)},
+        ],
+    }
+    # Thinking mode corrupts integer fields (line numbers) under JSON output, so it is switched off for DeepSeek.
+    disable_thinking = os.getenv("CODEMAP_LLM_DISABLE_THINKING", "").strip().lower()
+    if disable_thinking in {"1", "true", "yes"} or (not disable_thinking and "deepseek" in base_url):
+        payload["thinking"] = {"type": "disabled"}
+    try:
+        request = Request(
+            base_url + "/chat/completions",
+            method="POST",
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {llm_api_key()}"},
+        )
+        with urlopen(request, timeout=120) as response:
+            raw = response.read(1_000_000)
+    except HTTPError as error:
+        raise ModelUnavailable(API_ERRORS.get(error.code, f"Сервис модели ответил ошибкой {error.code}.")) from error
+    except (OSError, URLError, ValueError) as error:
+        raise ModelUnavailable("Нет соединения с API модели. Проверьте интернет и повторите запрос.") from error
+
+    try:
+        content = json.loads(raw)["choices"][0]["message"]["content"]
+        return schema.model_validate_json(content)
+    except (KeyError, IndexError, TypeError, ValidationError, ValueError) as error:
         raise InvalidModelResponse from error

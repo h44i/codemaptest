@@ -197,9 +197,11 @@ def snapshot_errors() -> Iterator[None]:
     except storage.StaleSnapshot as error:
         raise HTTPException(409, "Снимок изменился. Обновите страницу.") from error
     except qa.ModelUnavailable as error:
-        raise HTTPException(503, "Ollama недоступна. Проверьте, что сервер запущен и модель установлена.") from error
+        raise HTTPException(
+            503, error.reason or "Ollama недоступна. Проверьте, что сервер запущен и модель установлена.",
+        ) from error
     except qa.InvalidModelResponse as error:
-        raise HTTPException(502, "Ollama вернула ответ в неожиданном формате. Повторите запрос.") from error
+        raise HTTPException(502, "Модель вернула ответ в неожиданном формате. Повторите запрос.") from error
     except (sqlite3.Error, ValidationError) as error:
         raise HTTPException(503, "Не удалось получить или сохранить результат в SQLite. Повторите запрос.") from error
 

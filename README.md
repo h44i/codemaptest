@@ -29,6 +29,16 @@ CodeMap помогает разобраться в незнакомом Python-�
 
 ## Запуск
 
+### Портативная версия для Windows (без установки)
+
+Скачайте `CodeMap-portable-windows.zip` из [Releases](../../releases) или из артефактов workflow «Portable build (Windows)», распакуйте и запустите `CodeMap.exe`. Python, Git и Docker не нужны: Git встроен в архив. При первом запуске вставьте ключ API [DeepSeek](https://platform.deepseek.com/api_keys), браузер откроется сам. Ключ, база снимков и настройки лежат рядом с программой в `settings.env` и `data\`. Сменить ключ можно правкой `settings.env` или командой `CodeMap.exe --set-key`.
+
+Модель по умолчанию `deepseek-flash`. Другая модель или любой OpenAI-совместимый провайдер задаются в `settings.env`: `CODEMAP_LLM_BASE_URL`, `CODEMAP_LLM_MODEL`. Смысловой поиск в этом режиме отключён, поиск идёт по словам.
+
+Собрать архив самостоятельно: запустите workflow `Portable build (Windows)` вручную или отправьте тег `v*`. Локально: `pip install pyinstaller` и `pyinstaller codemap.spec`.
+
+### Docker Compose
+
 Установите Git и запустите Docker Desktop или Docker Engine с [плагином Docker Compose](https://docs.docker.com/compose/install/).
 
 ```bash
