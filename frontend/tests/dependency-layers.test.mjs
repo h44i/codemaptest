@@ -59,3 +59,15 @@ test('fileRole and plural give human categories and Russian word forms', async (
   assert.deepEqual([1, 2, 5, 11, 12, 21, 22, 25].map(files),
     ['файл', 'файла', 'файлов', 'файлов', 'файлов', 'файл', 'файла', 'файлов']);
 });
+
+test('splitter sizes are clamped to the allowed range and follow the drag direction', async () => {
+  const { clampSize, draggedSize } = await import('../../codemap/static/splitter.mjs');
+  assert.equal(clampSize(50, 100, 400), 100);
+  assert.equal(clampSize(900, 100, 400), 400);
+  assert.equal(clampSize(250.4, 100, 400), 250);
+  assert.equal(clampSize(50, 300, 200), 300);
+  const range = { minimum: 100, maximum: 400 };
+  assert.equal(draggedSize({ start: 200, delta: 60, sign: 1, ...range }), 260);
+  assert.equal(draggedSize({ start: 200, delta: 60, sign: -1, ...range }), 140);
+  assert.equal(draggedSize({ start: 200, delta: -500, sign: 1, ...range }), 100);
+});

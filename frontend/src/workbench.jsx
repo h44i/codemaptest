@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { followLink, requestJson, tabArrow, withQuery } from './api.js';
 import { Fragments, Icon } from './icons.jsx';
 import { isMarkdown, markdownAnchor, MarkdownPreview } from './markdown.jsx';
+import { mountSplitter } from '../../codemap/static/splitter.mjs';
 
 function FileTree({ directory, snapshot, index, selected, openFile, depth = 0, prefix = '' }) {
   return <ul className="tree" style={{ '--depth': depth }} role="list">
@@ -153,14 +154,41 @@ export function Workbench({ view, snapshot, center, selectCenter, openFile, show
     if (selected?.getClientRects().length) selected.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [view.selected, center]);
 
-  return <div className="workbench">
+  const [treeHidden, setTreeHidden] = useState(() => {
+    try { return localStorage.getItem('codemap.tree-hidden') === '1'; } catch { return false; }
+  });
+  function toggleTree() {
+    const next = !treeHidden;
+    setTreeHidden(next);
+    try { localStorage.setItem('codemap.tree-hidden', next ? '1' : '0'); } catch { /* The choice lasts until the page closes. */ }
+  }
+  const handle = useRef(null);
+  useEffect(() => {
+    const nav = tree.current;
+    const workspace = nav?.closest('.workspace');
+    if (!handle.current || !workspace) return;
+    const rem = () => parseFloat(getComputedStyle(document.documentElement).fontSize);
+    return mountSplitter(handle.current, {
+      axis: 'x', sign: 1, label: 'Ширина списка файлов', storageKey: 'codemap.tree-width',
+      minimum: () => Math.round(10 * rem()),
+      maximum: () => Math.floor(Math.min(40 * rem(), innerWidth * .5)),
+      current: () => Math.round(nav.getBoundingClientRect().width),
+      apply: (size) => (size === null ? workspace.style.removeProperty('--tree-width') : workspace.style.setProperty('--tree-width', `${size}px`)),
+    });
+  }, []);
+
+  return <div className="workbench" data-tree={treeHidden ? 'hidden' : undefined}>
     <nav ref={tree} className="file-browser" aria-labelledby="files-title">
-      <div className="pane-heading tree-heading"><h2 id="files-title">Файлы</h2><span className="file-count" title="Всего файлов">{view.snapshot.paths.length}</span></div>
+      <div ref={handle} className="tree-resize" />
+      <div className="pane-heading tree-heading"><h2 id="files-title">Файлы</h2><span className="file-count" title="Всего файлов">{view.snapshot.paths.length}</span>
+        <button className="command tree-hide" type="button" onClick={toggleTree} aria-controls="files-title">Скрыть</button></div>
       <div className="tree-scroll"><FileTree directory={view.tree} snapshot={snapshot} index={view.urls.index}
         selected={view.selected?.path} openFile={openFile} /></div>
     </nav>
     <div className="center-view">
       <header className="pane-heading center-view-bar">
+        <button className="command tree-toggle" type="button" aria-pressed={!treeHidden} onClick={toggleTree}>
+          {treeHidden ? 'Показать файлы' : 'Скрыть файлы'}</button>
         <div className="center-view-tabs" role="tablist" aria-label="Режим просмотра исходников"
           onKeyDown={(event) => tabArrow(event, centerModes, center, selectCenter)}>
           {centerModes.map((mode) => <button className="command center-view-tab" id={`${mode}-mode-tab`} key={mode} type="button" role="tab"

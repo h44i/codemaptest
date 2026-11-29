@@ -120,6 +120,13 @@ class ImportNode(BaseModel):
 class ImportGraphResponse(BaseModel):
     nodes: list[ImportNode]
     edges: list[dependencies.ImportEdge]
+    insight_url: str = ""
+
+
+class FileInsightResponse(BaseModel):
+    available: bool
+    reason: str = ""
+    insight: qa.ModelInsight | None = None
 
 
 def build_tree(snapshot: storage.Snapshot) -> Directory:
@@ -522,7 +529,39 @@ def create_app(database: Path = DEFAULT_DATABASE) -> FastAPI:
                 for file in files
             ],
             edges=edges,
+            insight_url=str(request.url_for("get_file_insight").include_query_params(
+                repository=snapshot.repository, sha=snapshot.sha,
+            )),
         )
+
+    @app.get("/map/file-insight", response_model=FileInsightResponse)
+    def get_file_insight(
+        response: Response, snapshot: Annotated[SnapshotIdentity, Query()],
+        path: Annotated[str, Query(min_length=1, max_length=300)],
+    ) -> FileInsightResponse:
+        response.headers["Cache-Control"] = "no-store"
+        if not qa.planning_enabled():
+            return FileInsightResponse(
+                available=False,
+                reason="Описание от ИИ появится, когда задан ключ DeepSeek (переменная CODEMAP_LLM_API_KEY или settings.env).",
+            )
+        with snapshot_errors():
+            saved = storage.saved_insight(database, snapshot.repository, snapshot.sha, path)
+            if saved is not None:
+                return FileInsightResponse(available=True, insight=qa.ModelInsight.model_validate_json(saved))
+            files = storage.snapshot_python_files(database, snapshot.repository, snapshot.sha)
+            file = next((item for item in files if item.path == path), None)
+            if file is None:
+                raise HTTPException(404, "Файл не найден в этом снимке.")
+            symbols = [symbol.name for symbol in dependencies.top_level_symbols(file)]
+            edges = dependencies.import_edges(files)
+            imports = [{"file": edge.target, "names": edge.names} for edge in edges if edge.source == path]
+            imported_by = [{"file": edge.source, "names": edge.names} for edge in edges if edge.target == path]
+            insight = qa.explain_file(path, file.text, symbols, imports[:20], imported_by[:20])
+            known = set(symbols)
+            insight = insight.model_copy(update={"parts": [part for part in insight.parts if part.name in known]})
+            storage.save_insight(database, snapshot.repository, snapshot.sha, path, insight.model_dump_json())
+            return FileInsightResponse(available=True, insight=insight)
 
     @app.post("/import", response_class=HTMLResponse)
     def import_snapshot(request: Request, url: Annotated[str, Form()] = ""):

@@ -1,5 +1,6 @@
 import cytoscape from './vendor/cytoscape.esm.min.mjs';
 import { dependencyLayers, loadOrder, fileRole, plural, ROLES } from './dependency-layers.mjs';
+import { mountSplitter } from './splitter.mjs';
 
 function graphStyle(canvas) {
   const colors = getComputedStyle(canvas);
@@ -55,10 +56,23 @@ function element(tag, className, text) {
 const lineText = (lines) => (lines.length === 1 ? `стр. ${lines[0]}` : `стр. ${lines.join(', ')}`);
 
 // Panel with a plain-language description of the selected file and its links.
-function createDetails(nodes, edges, roleOf, onSelect, onOpen, onClose) {
+const COLLAPSED_KEY = 'codemap.graph-details-collapsed';
+
+function readCollapsed() {
+  try { return localStorage.getItem(COLLAPSED_KEY) === '1'; } catch { return false; }
+}
+
+function createDetails(nodes, edges, roleOf, insightUrl, onSelect, onOpen, onClose, onCollapse) {
+  const dock = element('div', 'graph-dock');
+  dock.hidden = true;
+  const resizer = element('div', 'graph-dock-resize');
   const panel = element('section', 'graph-details');
-  panel.hidden = true;
   panel.setAttribute('aria-label', 'Связи выбранного файла');
+  dock.append(resizer, panel);
+  const insights = new Map();
+  let collapsed = readCollapsed();
+  let request;
+  let renderId = 0;
   const symbols = new Map(nodes.map(({ path, symbols: list }) => [path, list ?? []]));
   const outgoing = new Map(nodes.map(({ path }) => [path, []]));
   const incoming = new Map(nodes.map(({ path }) => [path, []]));
@@ -115,10 +129,71 @@ function createDetails(nodes, edges, roleOf, onSelect, onOpen, onClose) {
     return row;
   }
 
+  function insightCard(path, symbolItems, subtitle) {
+    const block = element('div', 'graph-card graph-insight');
+    const id = renderId;
+
+    function show(result) {
+      block.replaceChildren();
+      if (!result.available) {
+        block.hidden = !result.reason;
+        block.append(element('p', 'graph-lead', result.reason));
+        return;
+      }
+      const { insight } = result;
+      const head = element('h3', '', 'Что это за файл');
+      head.append(element('span', 'graph-ai-badge', 'описание от ИИ'));
+      block.append(head);
+      const title = element('p', 'graph-ai-name');
+      title.append(element('strong', '', insight.title), element('span', 'graph-ai-kind', insight.kind));
+      block.append(title, element('p', '', insight.purpose));
+      if (insight.flow) block.append(element('p', 'graph-lead', insight.flow));
+      block.append(element('p', 'graph-lead graph-ai-note', 'ИИ читал только код этого файла и его связи, поэтому возможны неточности.'));
+      subtitle.textContent = insight.title;
+      for (const part of insight.parts) {
+        const item = symbolItems.get(part.name);
+        if (item) item.append(element('span', 'graph-ai-summary', part.summary));
+      }
+    }
+
+    function fail(message) {
+      block.replaceChildren(element('p', 'graph-lead', `Не удалось получить описание: ${message}`));
+      const retry = element('button', 'graph-link', 'Повторить');
+      retry.type = 'button';
+      retry.addEventListener('click', load);
+      block.append(retry);
+    }
+
+    function load() {
+      if (insights.has(path)) { show(insights.get(path)); return; }
+      request?.abort();
+      request = new AbortController();
+      const { signal } = request;
+      block.replaceChildren(element('p', 'graph-lead graph-loading', 'ИИ читает файл и готовит описание…'));
+      block.setAttribute('role', 'status');
+      fetch(`${insightUrl}&path=${encodeURIComponent(path)}`, { signal, headers: { Accept: 'application/json' } })
+        .then(async (response) => {
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : `ошибка ${response.status}`);
+          return data;
+        })
+        .then((data) => {
+          insights.set(path, data);
+          if (id === renderId) show(data);
+        })
+        .catch((error) => { if (!signal.aborted && id === renderId) fail(error.message); });
+    }
+
+    if (insightUrl) load(); else block.hidden = true;
+    return block;
+  }
+
   function render(path) {
     panel.replaceChildren();
-    if (!path) { panel.hidden = true; return; }
-    panel.hidden = false;
+    renderId += 1;
+    request?.abort();
+    if (!path || collapsed) { dock.hidden = true; return; }
+    dock.hidden = false;
     const role = roleOf(path);
     const out = outgoing.get(path);
     const inn = incoming.get(path);
@@ -128,7 +203,8 @@ function createDetails(nodes, edges, roleOf, onSelect, onOpen, onClose) {
     const titles = element('div', 'graph-details-title');
     const name = element('h2', '', base(path));
     name.append(element('span', `graph-role role-${role}`, ROLES[role].title));
-    titles.append(name, element('p', 'graph-path', folder(path) || 'корень проекта'));
+    const subtitle = element('p', 'graph-ai-title');
+    titles.append(name, subtitle, element('p', 'graph-path', folder(path) || 'корень проекта'));
     const actions = element('div', 'graph-details-actions');
     const open = element('button', 'command', 'Открыть код');
     open.type = 'button';
@@ -136,7 +212,11 @@ function createDetails(nodes, edges, roleOf, onSelect, onOpen, onClose) {
     const close = element('button', 'command', 'Закрыть');
     close.type = 'button';
     close.addEventListener('click', onClose);
-    actions.append(open, close);
+    const hide = element('button', 'command', 'Скрыть панель');
+    hide.type = 'button';
+    hide.title = 'Скрыть панель целиком. Вернуть её можно кнопкой «Показать описание» над графом.';
+    hide.addEventListener('click', onCollapse);
+    actions.append(open, close, hide);
     head.append(titles, actions);
 
     const summary = element('p', 'graph-summary');
@@ -146,11 +226,13 @@ function createDetails(nodes, edges, roleOf, onSelect, onOpen, onClose) {
     parts.push(inn.length ? `нужен ${files(inn.length)}` : 'другие файлы его не импортируют');
     summary.textContent = `${ROLES[role].hint} Он ${parts.join(', ')}.`;
 
+    const symbolItems = new Map();
     const defines = card('Что внутри', defined.length, defined.length ? '' : 'Только код верхнего уровня, без функций и классов.');
     if (defined.length) {
       const list = element('ul', 'graph-symbols');
       for (const symbol of defined) {
         const item = element('li');
+        symbolItems.set(symbol.name, item);
         item.append(
           element('span', `graph-kind kind-${symbol.kind}`, symbol.kind === 'class' ? 'класс' : 'функция'),
           element('code', 'graph-what', symbol.kind === 'class' ? symbol.name : `${symbol.name}()`),
@@ -180,16 +262,25 @@ function createDetails(nodes, edges, roleOf, onSelect, onOpen, onClose) {
       }
       sequence.append(chain);
     }
-    panel.append(head, summary, defines, takes, gives, sequence);
+    panel.append(head, summary, insightCard(path, symbolItems, subtitle), defines, takes, gives, sequence);
     panel.scrollTop = 0;
   }
 
-  return { panel, render };
+  function setCollapsed(value) {
+    collapsed = value;
+    try { localStorage.setItem(COLLAPSED_KEY, value ? '1' : '0'); } catch { /* Kept until the page closes. */ }
+  }
+
+  return { panel: dock, resizer, render, setCollapsed, isCollapsed: () => collapsed };
 }
 
-function createKey(roles) {
+function createKey(roles, onShow) {
   const key = element('div', 'graph-key');
-  key.append(element('span', 'graph-key-hint', 'Нажмите на файл, чтобы увидеть, с чем он связан.'));
+  const show = element('button', 'command graph-show-details', 'Показать описание');
+  show.type = 'button';
+  show.addEventListener('click', onShow);
+  key.show = show;
+  key.append(element('span', 'graph-key-hint', 'Нажмите на файл, чтобы увидеть, с чем он связан.'), show);
   for (const role of roles) {
     const item = element('span', 'graph-key-item');
     item.title = ROLES[role].hint;
@@ -199,7 +290,7 @@ function createKey(roles) {
   return key;
 }
 
-export function renderImportGraph(view, { nodes, edges }, openFile) {
+export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl }, openFile) {
   const canvas = view.querySelector('.graph-canvas');
   const controls = view.querySelector('.graph-controls');
   const picker = controls.elements.file;
@@ -231,11 +322,25 @@ export function renderImportGraph(view, { nodes, edges }, openFile) {
   const roles = new Map(paths.map((path) => [path, fileRole(path, importers.get(path).size, importCount.get(path).size)]));
   const roleOf = (path) => roles.get(path);
   const details = createDetails(
-    nodes, edges, roleOf, (path) => selectPath(path),
+    nodes, edges, roleOf, insightUrl, (path) => selectPath(path),
     () => { if (selectedPath) openFile(graph.getElementById(selectedPath).data('url')); }, () => selectPath(''),
+    () => { details.setCollapsed(true); syncKey(); details.render(selectedPath); },
   );
   view.append(details.panel);
-  const key = createKey(Object.keys(ROLES).filter((role) => [...roles.values()].includes(role)));
+  const unmountSplitter = mountSplitter(details.resizer, {
+    axis: 'y', sign: -1, label: 'Высота панели с описанием файла', storageKey: 'codemap.graph-details-height',
+    minimum: () => 96,
+    maximum: () => Math.max(96, view.clientHeight - 240),
+    current: () => details.panel.getBoundingClientRect().height,
+    apply: (size) => (size === null ? view.style.removeProperty('--details-height') : view.style.setProperty('--details-height', `${size}px`)),
+  });
+  const key = createKey(Object.keys(ROLES).filter((role) => [...roles.values()].includes(role)), () => {
+    details.setCollapsed(false);
+    syncKey();
+    details.render(selectedPath);
+  });
+  function syncKey() { key.show.hidden = !details.isCollapsed(); }
+  syncKey();
   view.querySelector('.graph-feedback')?.append(key);
   const weight = ({ path, rank }) => rank ?? importers.get(path).size;
   const weights = nodes.map(weight);
@@ -403,6 +508,8 @@ export function renderImportGraph(view, { nodes, edges }, openFile) {
   });
   observer.observe(canvas);
   return () => {
+    unmountSplitter();
+    view.style.removeProperty('--details-height');
     details.panel.remove();
     key.remove();
     listeners.abort();

@@ -142,6 +142,13 @@ def initialize(database: Path) -> None:
                 sources TEXT NOT NULL
             );
             CREATE INDEX IF NOT EXISTS history_by_snapshot ON question_history(repository, sha, id);
+            CREATE TABLE IF NOT EXISTS file_insight (
+                repository TEXT NOT NULL,
+                sha TEXT NOT NULL,
+                path TEXT NOT NULL,
+                insight TEXT NOT NULL,
+                PRIMARY KEY (repository, sha, path)
+            );
             CREATE TABLE IF NOT EXISTS repository_map (
                 repository TEXT NOT NULL,
                 sha TEXT NOT NULL,
@@ -375,6 +382,26 @@ def snapshot_python_files(database: Path, repository: str, sha: str) -> list[Sou
             WHERE snapshot_id = 1 AND lower(path) GLOB '*.py'
             ORDER BY path
             """)]
+
+
+def saved_insight(database: Path, repository: str, sha: str, path: str) -> str | None:
+    with closing(connect(database)) as connection, connection:
+        connection.execute("BEGIN")
+        require_snapshot(connection, repository, sha)
+        row = connection.execute(
+            "SELECT insight FROM file_insight WHERE repository = ? AND sha = ? AND path = ?", (repository, sha, path),
+        ).fetchone()
+        return row[0] if row else None
+
+
+def save_insight(database: Path, repository: str, sha: str, path: str, insight: str) -> None:
+    with closing(connect(database)) as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
+        require_snapshot(connection, repository, sha)
+        connection.execute(
+            "INSERT OR REPLACE INTO file_insight (repository, sha, path, insight) VALUES (?, ?, ?, ?)",
+            (repository, sha, path, insight),
+        )
 
 
 def list_snapshots(database: Path) -> list[SnapshotSummary]:

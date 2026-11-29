@@ -888,17 +888,36 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .role-test { --c: var(--role-test); --bg: var(--role-test-bg); }
 .role-alone { --c: var(--role-alone); --bg: var(--role-alone-bg); }
 
-.graph-details[hidden] { display: none; }
-.graph-details {
+.graph-dock[hidden] { display: none; }
+.graph-dock {
   grid-row: 4;
+  position: relative;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+  block-size: var(--details-height, auto);
+  max-block-size: var(--details-height, 40vh);
+  border-block-start: 1px solid var(--line);
+}
+.graph-dock-resize, .tree-resize { position: absolute; z-index: 3; background: transparent; touch-action: none; }
+.graph-dock-resize { inset-inline: 0; inset-block-start: -4px; block-size: 9px; cursor: row-resize; }
+.tree-resize { inset-block: 0; inset-inline-end: -4px; inline-size: 9px; cursor: col-resize; }
+.graph-dock-resize::after, .tree-resize::after { content: ''; position: absolute; background: transparent; }
+.graph-dock-resize::after { inset-inline: 0; inset-block-start: 4px; block-size: 2px; }
+.tree-resize::after { inset-block: 0; inset-inline-start: 4px; inline-size: 2px; }
+.graph-dock-resize:is(:hover, :focus-visible, [data-resizing])::after,
+.tree-resize:is(:hover, :focus-visible, [data-resizing])::after { background: var(--accent); }
+.graph-dock-resize:focus-visible, .tree-resize:focus-visible { outline-offset: -2px; }
+.workspace:has(.tree-resize[data-resizing]) { cursor: col-resize; user-select: none; }
+.center-graph:has(.graph-dock-resize[data-resizing]) { cursor: row-resize; user-select: none; }
+.graph-details {
+  min-height: 0;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
   align-items: start;
   gap: .75rem;
-  max-block-size: 48vh;
   overflow: auto;
   padding: .75rem var(--edge) 1rem;
-  border-block-start: 1px solid var(--line);
   background: var(--sidebar);
   font-size: .875rem;
   line-height: 1.45;
@@ -938,3 +957,29 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .graph-chain li:not(:last-child)::after { content: '→'; margin-inline-start: .375rem; color: var(--muted); }
 .graph-chain .graph-link { padding: .125rem .5rem; border: 1px solid var(--control-line); border-radius: 6px; text-decoration: none; background: var(--surface); }
 .graph-chain .graph-link.is-current { border-color: var(--accent); background: var(--selected); color: var(--selected-ink); }
+
+.graph-insight { grid-column: 1 / -1; border-color: var(--accent); }
+.graph-insight p { margin: .25rem 0; max-inline-size: 75ch; }
+.graph-ai-badge { padding: 0 .5rem; border: 1px solid var(--accent); border-radius: 999px; color: var(--accent); font-size: .6875rem; font-weight: 600; }
+.graph-ai-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .75rem; font-size: 1rem; }
+.graph-ai-kind { color: var(--muted); font-size: .8125rem; }
+.graph-ai-note { font-size: .75rem; }
+.graph-ai-title { margin: .125rem 0 0; font-size: .9375rem; font-weight: 600; }
+.graph-ai-title:empty { display: none; }
+.graph-ai-summary { flex-basis: 100%; }
+.graph-loading { animation: graph-pulse 1.4s ease-in-out infinite; }
+@keyframes graph-pulse { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .graph-loading { animation: none; } }
+.file-browser { position: relative; }
+@media (max-width: 46rem) { .tree-resize { display: none; } }
+
+/* Hiding panels completely */
+.workbench[data-tree='hidden'] { grid-template-columns: minmax(0, 1fr); }
+.workbench[data-tree='hidden'] .file-browser { display: none; }
+.tree-heading { gap: .5rem; }
+.tree-hide { margin-inline-start: auto; border: 1px solid var(--control-line); }
+.tree-toggle { flex: none; border: 1px solid var(--control-line); }
+.center-view-bar { gap: .5rem; }
+.graph-show-details { border: 1px solid var(--control-line); }
+.graph-show-details[hidden] { display: none; }
+@media (max-width: 46rem) { .tree-toggle { display: none; } }
