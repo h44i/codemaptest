@@ -1,5 +1,6 @@
 """Портативный запуск CodeMap: ключ API, данные рядом с программой, встроенный Git и браузер."""
 import argparse
+import logging
 import os
 import socket
 import subprocess
@@ -222,6 +223,28 @@ def self_check(root: Path) -> int:
     return 0 if all(results) else 1
 
 
+class ConnectionResetFilter(logging.Filter):
+    """Браузер закрыл соединение (перезагрузка, закрытая вкладка): Windows пишет это в консоль как ошибку, хотя всё работает."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        error = record.exc_info[1] if record.exc_info else None
+        return not isinstance(error, (ConnectionResetError, ConnectionAbortedError))
+
+
+def quiet_connection_resets() -> None:
+    logging.getLogger("asyncio").addFilter(ConnectionResetFilter())
+
+
+def tray_wanted(arguments: argparse.Namespace) -> bool:
+    """Собранная Windows-версия без консоли (CodeMap.exe) живёт в трее; CodeMap-console.exe и запуск из исходников нет."""
+    if arguments.no_tray or arguments.self_check:
+        return False
+    if arguments.tray:
+        return True
+    frozen = getattr(sys, "frozen", False)
+    return bool(frozen and sys.platform == "win32" and "console" not in Path(sys.executable).stem.lower())
+
+
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
@@ -232,6 +255,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--port", type=int, default=PREFERRED_PORT, help=f"предпочтительный порт (по умолчанию {PREFERRED_PORT})",
     )
+    parser.add_argument("--tray", action="store_true", help="работать значком в трее, без окна консоли")
+    parser.add_argument("--no-tray", action="store_true", help="не использовать трей (обычный запуск в консоли)")
     parser.add_argument("--self-check", action="store_true", help="проверить сборку и выйти")
     arguments = parser.parse_args(argv)
 
@@ -245,10 +270,24 @@ def main(argv: list[str] | None = None) -> int:
     if not settings.is_file():
         settings.write_text(SETTINGS_TEMPLATE, encoding="utf-8")
     load_settings(settings)
-    if (arguments.set_key or not os.environ.get(KEY_NAME)) and interactive():
+    tray = tray_wanted(arguments)
+    if tray:
+        from codemap import tray as tray_module
+
+        # A second launch only opens the page of the program that is already running.
+        existing = tray_module.running_url(root / "data")
+        if existing:
+            if not arguments.no_browser:
+                webbrowser.open(existing)
+            return 0
+        tray_module.redirect_output(root / "data" / tray_module.LOG_NAME)
+    if (arguments.set_key or not os.environ.get(KEY_NAME)) and interactive() and not tray:
         prompt_for_key(settings)
     if not os.environ.get(KEY_NAME):
-        print(f"\nКлюч API не задан: вопросы и ИИ-карта будут недоступны. Добавьте его в {settings} и перезапустите.")
+        print(
+            f"\nКлюч API не задан: будет использоваться локальная модель (Ollama), если она запущена. "
+            f"Для облачной модели добавьте ключ в {settings} и перезапустите."
+        )
     if not git_works():
         print(f"\nGit не найден или не работает: импорт репозиториев не заработает. {git_help()}")
 
@@ -256,9 +295,19 @@ def main(argv: list[str] | None = None) -> int:
 
     from codemap.app import create_app
 
+    quiet_connection_resets()
+
     port = free_port(arguments.port)
     url = f"http://127.0.0.1:{port}/"
     application = create_app(root / "data" / "codemap.sqlite3")
+    if tray:
+        from codemap import qa
+
+        quiet_connection_resets()
+        return tray_module.run(
+            application, port=port, root=root, open_browser=not arguments.no_browser,
+            provider_title=lambda: "облачная" if qa.provider() == "cloud" else "локальная",
+        )
     print(f"\nCodeMap запущен: {url}\nЧтобы остановить, закройте это окно или нажмите Ctrl+C.\n", flush=True)
     if not arguments.no_browser:
         open_browser_when_ready(url, port)
