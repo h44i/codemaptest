@@ -71,3 +71,12 @@ test('splitter sizes are clamped to the allowed range and follow the drag direct
   assert.equal(draggedSize({ start: 200, delta: 60, sign: -1, ...range }), 140);
   assert.equal(draggedSize({ start: 200, delta: -500, sign: 1, ...range }), 100);
 });
+
+test('resolveSize folds the panel below half of the minimum and otherwise clamps', async () => {
+  const { resolveSize } = await import('../../codemap/static/splitter.mjs');
+  assert.deepEqual(resolveSize(10, 160, 400), { collapsed: true });
+  assert.deepEqual(resolveSize(79, 160, 400), { collapsed: true });
+  assert.deepEqual(resolveSize(80, 160, 400), { collapsed: false, size: 160 });
+  assert.deepEqual(resolveSize(300, 160, 400), { collapsed: false, size: 300 });
+  assert.deepEqual(resolveSize(900, 160, 400), { collapsed: false, size: 400 });
+});

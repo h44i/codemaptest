@@ -973,13 +973,29 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .file-browser { position: relative; }
 @media (max-width: 46rem) { .tree-resize { display: none; } }
 
-/* Hiding panels completely */
-.workbench[data-tree='hidden'] { grid-template-columns: minmax(0, 1fr); }
-.workbench[data-tree='hidden'] .file-browser { display: none; }
-.tree-heading { gap: .5rem; }
-.tree-hide { margin-inline-start: auto; border: 1px solid var(--control-line); }
-.tree-toggle { flex: none; border: 1px solid var(--control-line); }
-.center-view-bar { gap: .5rem; }
-.graph-show-details { border: 1px solid var(--control-line); }
-.graph-show-details[hidden] { display: none; }
-@media (max-width: 46rem) { .tree-toggle { display: none; } }
+/* A folded panel leaves a wide strip at the edge: drag it or click it to open the panel again */
+.tree-resize[data-collapsed], .graph-dock-resize[data-collapsed] {
+  background: var(--toolbar);
+  border: 1px solid var(--line);
+}
+.tree-resize[data-collapsed]::after, .graph-dock-resize[data-collapsed]::after {
+  inset: 0;
+  margin: auto;
+  border-radius: 999px;
+  background: var(--control-line);
+}
+.tree-resize[data-collapsed]::after { inline-size: 4px; block-size: 3rem; }
+.graph-dock-resize[data-collapsed]::after { block-size: 4px; inline-size: 3rem; }
+.tree-resize[data-collapsed]:is(:hover, :focus-visible, [data-resizing]),
+.graph-dock-resize[data-collapsed]:is(:hover, :focus-visible, [data-resizing]) { background: var(--selected); }
+.graph-dock-resize[data-collapsed] { inset-block-start: 0; block-size: 100%; }
+.graph-dock:has(> .graph-dock-resize[data-collapsed]) { max-block-size: var(--details-height, 14px); }
+.graph-dock:has(> .graph-dock-resize[data-collapsed]) .graph-details { display: none; }
+@media (min-width: 46.01rem) {
+  .file-browser:has(> .tree-resize[data-collapsed]) { overflow: hidden; border-inline-end: 0; }
+  .file-browser:has(> .tree-resize[data-collapsed]) > :not(.tree-resize) { display: none; }
+  .tree-resize[data-collapsed] { inset-inline: 0; inline-size: 100%; }
+}
+@media (max-width: 46rem) { .tree-resize { display: none; } }
+/* Многострочные ответы с нумерацией */
+.question-entry p { white-space: pre-line; }

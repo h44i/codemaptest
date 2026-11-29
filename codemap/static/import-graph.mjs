@@ -56,13 +56,7 @@ function element(tag, className, text) {
 const lineText = (lines) => (lines.length === 1 ? `стр. ${lines[0]}` : `стр. ${lines.join(', ')}`);
 
 // Panel with a plain-language description of the selected file and its links.
-const COLLAPSED_KEY = 'codemap.graph-details-collapsed';
-
-function readCollapsed() {
-  try { return localStorage.getItem(COLLAPSED_KEY) === '1'; } catch { return false; }
-}
-
-function createDetails(nodes, edges, roleOf, insightUrl, onSelect, onOpen, onClose, onCollapse) {
+function createDetails(nodes, edges, roleOf, insightUrl, onSelect, onOpen, onClose) {
   const dock = element('div', 'graph-dock');
   dock.hidden = true;
   const resizer = element('div', 'graph-dock-resize');
@@ -70,7 +64,7 @@ function createDetails(nodes, edges, roleOf, insightUrl, onSelect, onOpen, onClo
   panel.setAttribute('aria-label', 'Связи выбранного файла');
   dock.append(resizer, panel);
   const insights = new Map();
-  let collapsed = readCollapsed();
+  let collapsed = false;
   let request;
   let renderId = 0;
   const symbols = new Map(nodes.map(({ path, symbols: list }) => [path, list ?? []]));
@@ -192,8 +186,10 @@ function createDetails(nodes, edges, roleOf, insightUrl, onSelect, onOpen, onClo
     panel.replaceChildren();
     renderId += 1;
     request?.abort();
-    if (!path || collapsed) { dock.hidden = true; return; }
+    if (!path) { dock.hidden = true; return; }
     dock.hidden = false;
+    panel.hidden = collapsed;
+    if (collapsed) return;
     const role = roleOf(path);
     const out = outgoing.get(path);
     const inn = incoming.get(path);
@@ -212,11 +208,7 @@ function createDetails(nodes, edges, roleOf, insightUrl, onSelect, onOpen, onClo
     const close = element('button', 'command', 'Закрыть');
     close.type = 'button';
     close.addEventListener('click', onClose);
-    const hide = element('button', 'command', 'Скрыть панель');
-    hide.type = 'button';
-    hide.title = 'Скрыть панель целиком. Вернуть её можно кнопкой «Показать описание» над графом.';
-    hide.addEventListener('click', onCollapse);
-    actions.append(open, close, hide);
+    actions.append(open, close);
     head.append(titles, actions);
 
     const summary = element('p', 'graph-summary');
@@ -266,21 +258,12 @@ function createDetails(nodes, edges, roleOf, insightUrl, onSelect, onOpen, onClo
     panel.scrollTop = 0;
   }
 
-  function setCollapsed(value) {
-    collapsed = value;
-    try { localStorage.setItem(COLLAPSED_KEY, value ? '1' : '0'); } catch { /* Kept until the page closes. */ }
-  }
-
-  return { panel: dock, resizer, render, setCollapsed, isCollapsed: () => collapsed };
+  return { panel: dock, resizer, render, setCollapsed: (value) => { collapsed = value; } };
 }
 
-function createKey(roles, onShow) {
+function createKey(roles) {
   const key = element('div', 'graph-key');
-  const show = element('button', 'command graph-show-details', 'Показать описание');
-  show.type = 'button';
-  show.addEventListener('click', onShow);
-  key.show = show;
-  key.append(element('span', 'graph-key-hint', 'Нажмите на файл, чтобы увидеть, с чем он связан.'), show);
+  key.append(element('span', 'graph-key-hint', 'Нажмите на файл, чтобы увидеть, с чем он связан.'));
   for (const role of roles) {
     const item = element('span', 'graph-key-item');
     item.title = ROLES[role].hint;
@@ -321,26 +304,38 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl 
   for (const { source, target } of edges) importCount.get(source).add(target);
   const roles = new Map(paths.map((path) => [path, fileRole(path, importers.get(path).size, importCount.get(path).size)]));
   const roleOf = (path) => roles.get(path);
+  let selectedPath = '';
   const details = createDetails(
     nodes, edges, roleOf, insightUrl, (path) => selectPath(path),
     () => { if (selectedPath) openFile(graph.getElementById(selectedPath).data('url')); }, () => selectPath(''),
-    () => { details.setCollapsed(true); syncKey(); details.render(selectedPath); },
   );
   view.append(details.panel);
-  const unmountSplitter = mountSplitter(details.resizer, {
+  const splitter = mountSplitter(details.resizer, {
     axis: 'y', sign: -1, label: 'Высота панели с описанием файла', storageKey: 'codemap.graph-details-height',
     minimum: () => 96,
     maximum: () => Math.max(96, view.clientHeight - 240),
     current: () => details.panel.getBoundingClientRect().height,
+    fallback: () => Math.round(view.clientHeight * .4),
+    strip: 14,
     apply: (size) => (size === null ? view.style.removeProperty('--details-height') : view.style.setProperty('--details-height', `${size}px`)),
+    onChange: (folded) => {
+      details.setCollapsed(folded);
+      if (selectedPath) details.render(selectedPath);
+    },
+    // The graph keeps its drawing size while the frame changes, otherwise it is cleared on every frame.
+    onDragStart: () => {
+      const { width, height } = canvas.getBoundingClientRect();
+      if (width && height) {
+        view.style.setProperty('--graph-drag-width', `${width}px`);
+        view.style.setProperty('--graph-drag-height', `${height}px`);
+      }
+    },
+    onDragEnd: () => {
+      view.style.removeProperty('--graph-drag-width');
+      view.style.removeProperty('--graph-drag-height');
+    },
   });
-  const key = createKey(Object.keys(ROLES).filter((role) => [...roles.values()].includes(role)), () => {
-    details.setCollapsed(false);
-    syncKey();
-    details.render(selectedPath);
-  });
-  function syncKey() { key.show.hidden = !details.isCollapsed(); }
-  syncKey();
+  const key = createKey(Object.keys(ROLES).filter((role) => [...roles.values()].includes(role)));
   view.querySelector('.graph-feedback')?.append(key);
   const weight = ({ path, rank }) => rank ?? importers.get(path).size;
   const weights = nodes.map(weight);
@@ -378,7 +373,6 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl 
   themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   matchMedia('(prefers-contrast: more)').addEventListener('change', recolor, { signal });
   let matches;
-  let selectedPath = '';
   let layered = layersFirst;
   if (layersFirst) {
     layout.value = 'layers';
@@ -504,11 +498,12 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl 
       else fit();
     } else {
       graph.resize();
+      graph.forceRender();
     }
   });
   observer.observe(canvas);
   return () => {
-    unmountSplitter();
+    splitter.destroy();
     view.style.removeProperty('--details-height');
     details.panel.remove();
     key.remove();
