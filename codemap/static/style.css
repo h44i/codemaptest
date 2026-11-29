@@ -999,3 +999,16 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 @media (max-width: 46rem) { .tree-resize { display: none; } }
 /* Многострочные ответы с нумерацией */
 .question-entry p { white-space: pre-line; }
+
+/* Graph hint and legend float over the graph with no background of their own */
+.center-graph .graph-frame { grid-row: 2 / 4; grid-column: 1; }
+.center-graph .graph-feedback {
+  grid-row: 2;
+  grid-column: 1;
+  position: relative;
+  z-index: 1;
+  background: transparent;
+  pointer-events: none;
+}
+.center-graph .graph-feedback :is(button, .graph-key-item) { pointer-events: auto; }
+.center-graph .graph-feedback > .hint, .center-graph .graph-key { background: transparent; }
