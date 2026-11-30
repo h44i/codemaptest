@@ -9,7 +9,8 @@ import { mountSplitter } from '../../codemap/static/splitter.mjs';
 const narrowViewport = matchMedia('(max-width: 60rem)');
 
 function currentCenter() {
-  return new URLSearchParams(location.search).get('view') === 'graph' ? 'graph' : 'code';
+  const mode = new URLSearchParams(location.search).get('view');
+  return mode === 'graph' || mode === 'flow' ? mode : 'code';
 }
 
 function App({ initial }) {
@@ -111,7 +112,7 @@ function App({ initial }) {
     setError('');
     const range = view.selected?.range;
     history.pushState(null, '', routeFor({
-      view: mode === 'graph' ? 'graph' : mobileView === 'tree' ? 'tree' : null,
+      view: mode === 'graph' || mode === 'flow' ? mode : mobileView === 'tree' ? 'tree' : null,
       start_line: range?.[0], end_line: range?.[1],
     }));
   }

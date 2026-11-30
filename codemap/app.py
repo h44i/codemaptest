@@ -19,7 +19,7 @@ from pygments.lexers.python import PythonLexer
 from pygments.token import Comment, Keyword, Name, Number, Operator, String
 from starlette.concurrency import run_in_threadpool
 
-from codemap import dependencies, guide, import_jobs, qa, repository, search, storage
+from codemap import dependencies, execution, guide, import_jobs, qa, repository, search, storage
 
 PACKAGE = Path(__file__).resolve().parent
 DEFAULT_DATABASE = PACKAGE.parent / "data" / "codemap.sqlite3"
@@ -131,6 +131,36 @@ class EdgeCodeResponse(BaseModel):
     source_lines: list[str]
     target_lines: list[str]
     definitions: list[dependencies.Definition]
+    truncated: bool
+
+
+class FlowStepResponse(BaseModel):
+    index: int
+    depth: int
+    path: str
+    name: str
+    kind: str
+    start: int
+    end: int
+    caller: str
+    caller_path: str
+    call_line: int
+    doc: str
+    repeated: bool
+    url: str
+    call_url: str
+
+
+class FlowEntryResponse(BaseModel):
+    id: str
+    path: str
+    label: str
+
+
+class ExecutionResponse(BaseModel):
+    entries: list[FlowEntryResponse]
+    entry: str
+    steps: list[FlowStepResponse]
     truncated: bool
 
 
@@ -475,6 +505,7 @@ def create_app(database: Path = DEFAULT_DATABASE) -> FastAPI:
                 "ask": str(request.url_for("stream_question")), "history": str(request.url_for("get_question_history")),
                 "map": str(request.url_for("get_repository_map")), "guide": str(request.url_for("get_guide")),
                 "search": str(request.url_for("search_snapshot")), "graph": str(request.url_for("get_import_graph")),
+                "flow": str(request.url_for("get_execution")),
                 "llm": str(request.url_for("get_llm_status")),
                 "graphModule": str(request.url_for("static", path="import-graph.mjs").include_query_params(v=asset_revision)),
             },
@@ -650,6 +681,40 @@ def create_app(database: Path = DEFAULT_DATABASE) -> FastAPI:
             edge_code_url=str(request.url_for("get_edge_code").include_query_params(
                 repository=snapshot.repository, sha=snapshot.sha,
             )),
+        )
+
+    @app.get("/map/execution", response_model=ExecutionResponse)
+    def get_execution(
+        request: Request, response: Response, snapshot: Annotated[SnapshotIdentity, Query()],
+        entry: Annotated[str, Query(max_length=400)] = "",
+    ) -> ExecutionResponse:
+        response.headers["Cache-Control"] = "no-store"
+        with snapshot_errors():
+            files = storage.snapshot_python_files(database, snapshot.repository, snapshot.sha)
+        bindings: dict[str, dict[str, tuple[str, str | None]]] = {}
+        dependencies.import_edges(files, bindings)
+        result = execution.execution(files, bindings, entry)
+        index_url = request.url_for("index")
+
+        def link(path: str, start: int, end: int) -> str:
+            return str(index_url.include_query_params(
+                file=path, repository=snapshot.repository, sha=snapshot.sha, start_line=start, end_line=end,
+            ))
+
+        return ExecutionResponse(
+            entries=[FlowEntryResponse(id=item.id, path=item.path, label=item.label) for item in result.entries],
+            entry=result.entry.id if result.entry else "",
+            steps=[
+                FlowStepResponse(
+                    index=step.index, depth=step.depth, path=step.path, name=step.name, kind=step.kind,
+                    start=step.start, end=step.end, caller=step.caller, caller_path=step.caller_path,
+                    call_line=step.call_line, doc=step.doc, repeated=step.repeated,
+                    url=link(step.path, step.start, step.end),
+                    call_url=link(step.caller_path, step.call_line, step.call_line) if step.caller_path else "",
+                )
+                for step in result.steps
+            ],
+            truncated=result.truncated,
         )
 
     @app.get("/map/edge-code", response_model=EdgeCodeResponse)

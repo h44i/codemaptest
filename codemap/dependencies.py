@@ -176,7 +176,9 @@ def from_target(modules: ModuleIndex, base: ModuleName, name: str) -> str | None
     return parent
 
 
-def import_edges(files: list[SourceFile]) -> list[ImportEdge]:
+def import_edges(
+    files: list[SourceFile], bindings_out: dict[str, dict[str, tuple[str, str | None]]] | None = None,
+) -> list[ImportEdge]:
     paths = [file.path for file in files]
     root_modules = module_index(paths)
     src_modules = {} if "src/__init__.py" in paths else module_index(paths, "src/")
@@ -228,6 +230,8 @@ def import_edges(files: list[SourceFile]) -> list[ImportEdge]:
                         elif alias.name != "*":
                             submodule = PurePosixPath(target).stem == alias.name
                             bindings[alias.asname or alias.name] = (target, None if submodule else alias.name)
+        if bindings_out is not None:
+            bindings_out[file.path] = bindings
         for target, found in collect_uses(tree, bindings).items():
             uses[file.path, target] = found
 

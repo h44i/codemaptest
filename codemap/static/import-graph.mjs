@@ -1,5 +1,5 @@
 import cytoscape from './vendor/cytoscape.esm.min.mjs';
-import { dependencyLayers, loadOrder, fileRole, plural, ROLES } from './dependency-layers.mjs';
+import { dependencyLayers, loadOrder, fileRole, plural, readingOrder, ROLES } from './dependency-layers.mjs';
 import { mountSplitter } from './splitter.mjs';
 import { createEdgeView } from './edge-code.mjs';
 
@@ -10,10 +10,10 @@ function graphStyle(canvas) {
     {
       selector: 'node',
       style: {
-        shape: 'round-rectangle', width: 'data(width)', height: 'data(width)',
-        label: 'data(label)', color: token('--selected-ink'), 'font-family': token('--mono').split(',')[0].replaceAll("'", ''), 'font-size': 12,
-        'text-valign': 'center', 'text-halign': 'center', 'text-wrap': 'ellipsis',
-        'text-max-width': (node) => node.data('width') - 16, 'min-zoomed-font-size': 5,
+        shape: 'round-rectangle', width: 'data(width)', height: 'data(height)',
+        label: 'data(label)', color: token('--selected-ink'), 'font-family': token('--mono').split(',')[0].replaceAll("'", ''), 'font-size': 14, 'line-height': 1.25,
+        'text-valign': 'center', 'text-halign': 'center', 'text-wrap': 'wrap',
+        'text-max-width': (node) => node.data('width') - 14, 'min-zoomed-font-size': 6,
         'background-color': token('--selected'), 'border-color': token('--accent'), 'border-width': 1,
       },
     },
@@ -72,6 +72,7 @@ function edgeLabel(names) {
   return names.length > 2 ? `${shown} +${names.length - 2}` : shown;
 }
 
+const shorten = (text, limit) => (text.length > limit ? `${text.slice(0, limit - 1).trimEnd()}…` : text);
 const lineText = (lines) => (lines.length === 1 ? `стр. ${lines[0]}` : `стр. ${lines.join(', ')}`);
 
 // Panel with a plain-language description of the selected file and its links.
@@ -149,9 +150,11 @@ function createDetails(nodes, edges, roleOf, insightUrl, edgeCodeUrl, onSelect, 
 
     function show(result) {
       block.replaceChildren();
+      block.classList.remove('is-compact');
       if (!result.available) {
         block.hidden = !result.reason;
-        block.append(element('p', 'graph-lead', result.reason));
+        block.classList.add('is-compact');
+        block.append(element('span', 'graph-ai-off', shorten(result.reason, 150)));
         return;
       }
       const { insight } = result;
@@ -171,7 +174,10 @@ function createDetails(nodes, edges, roleOf, insightUrl, edgeCodeUrl, onSelect, 
     }
 
     function fail(message) {
-      block.replaceChildren(element('p', 'graph-lead', `Не удалось получить описание: ${message}`));
+      block.classList.add('is-compact');
+      const line = element('span', 'graph-ai-off', `Описание от ИИ не получено: ${shorten(message, 110)}`);
+      line.title = message;
+      block.replaceChildren(line);
       const retry = element('button', 'graph-link', 'Повторить');
       retry.type = 'button';
       retry.addEventListener('click', load);
@@ -183,7 +189,8 @@ function createDetails(nodes, edges, roleOf, insightUrl, edgeCodeUrl, onSelect, 
       request?.abort();
       request = new AbortController();
       const { signal } = request;
-      block.replaceChildren(element('p', 'graph-lead graph-loading', 'ИИ читает файл и готовит описание…'));
+      block.classList.add('is-compact');
+      block.replaceChildren(element('span', 'graph-ai-off graph-loading', 'ИИ читает файл и готовит описание…'));
       block.setAttribute('role', 'status');
       fetch(`${insightUrl}&path=${encodeURIComponent(path)}`, { signal, headers: { Accept: 'application/json' } })
         .then(async (response) => {
@@ -333,11 +340,11 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
   const columns = Math.ceil(Math.sqrt(nodes.length));
   const paths = nodes.map(({ path }) => path);
   const coseLayout = { name: 'cose', animate: false, fit: false, componentSpacing: 28, idealEdgeLength: 64 };
-  const layersFirst = nodes.length > 220;
+  const layersFirst = true;
   function layeredPositions() {
     const positions = new Map();
     dependencyLayers(paths, edges).forEach((layer, row) => {
-      layer.forEach((path, column) => positions.set(path, { x: (column - (layer.length - 1) / 2) * 210, y: row * 112 }));
+      layer.forEach((path, column) => positions.set(path, { x: (column - (layer.length - 1) / 2) * 236, y: row * 108 }));
     });
     return positions;
   }
@@ -382,8 +389,35 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
       view.style.removeProperty('--graph-drag-height');
     },
   });
-  const key = createKey(Object.keys(ROLES).filter((role) => [...roles.values()].includes(role)));
+  const usedRoles = Object.keys(ROLES).filter((role) => [...roles.values()].includes(role));
+  const key = createKey(usedRoles);
   view.querySelector('.graph-key-slot')?.replaceChildren(key);
+  const legend = view.querySelector('.graph-legend');
+  legend?.replaceChildren(...usedRoles.map((role) => {
+    const item = element('li', 'graph-legend-item');
+    item.title = ROLES[role].hint;
+    item.append(element('i', `graph-swatch role-${role}`), ROLES[role].title);
+    return item;
+  }));
+  if (legend) legend.hidden = false;
+  const order = readingOrder(paths, edges);
+  const numbers = new Map(order.map((path, index) => [path, index + 1]));
+  const orderButton = view.querySelector('.graph-order');
+  const startHint = view.querySelector('.graph-start-hint');
+  const startButton = view.querySelector('.graph-start');
+  let showNumbers = Boolean(orderButton) && order.length > 1;
+  if (orderButton) {
+    orderButton.hidden = order.length < 2;
+    orderButton.setAttribute('aria-pressed', String(showNumbers));
+  }
+  if (startButton) {
+    startButton.hidden = order.length < 2;
+    startButton.textContent = `Начать с файла 1: ${base(order[0] ?? '')}`;
+  }
+  const nodeLabel = (path) => {
+    const number = showNumbers ? numbers.get(path) : undefined;
+    return `${number ? `${number} · ` : ''}${shorten(base(path), 24)}\n${ROLES[roleOf(path)].title}`;
+  };
   const weight = ({ path, rank }) => rank ?? importers.get(path).size;
   const weights = nodes.map(weight);
   const minWeight = Math.min(...weights);
@@ -398,8 +432,8 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
         return {
           classes: `role-${roleOf(path)}`,
           data: {
-            id: path, url: file_url, label: path.split('/').at(-1),
-            width: 128 + importance * 44, height: 30 + importance * 32,
+            id: path, url: file_url, label: nodeLabel(path),
+            width: 168 + importance * 36, height: 52 + importance * 14,
           },
           position: layerPositions?.get(path) ?? { x: (index % columns) * 210, y: Math.floor(index / columns) * 180 },
         };
@@ -425,13 +459,22 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     layout.value = 'layers';
     graph.nodes().ungrabify();
   }
+  const relabel = () => graph.batch(() => graph.nodes().forEach((node) => node.data('label', nodeLabel(node.id()))));
   let cosePositions;
 
   const visible = () => canvas.clientWidth > 0 && canvas.clientHeight > 0;
   function fit() {
     if (!visible()) return;
     graph.resize();
-    graph.fit(graph.elements(':visible'), 24);
+    const shown = graph.elements(':visible');
+    graph.fit(shown, 24);
+    // A small graph is never shrunk until its text is unreadable: it starts at the top and is panned down.
+    const floor = .85;
+    if (graph.nodes().length <= 60 && graph.zoom() < floor) {
+      const box = shown.boundingBox();
+      graph.zoom(floor);
+      graph.pan({ x: canvas.clientWidth / 2 - ((box.x1 + box.x2) / 2) * floor, y: 24 - box.y1 * floor });
+    }
   }
 
   function centerSelection() {
@@ -439,6 +482,9 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     graph.resize();
     graph.zoom(Math.max(graph.zoom(), .75));
     graph.center(graph.getElementById(selectedPath));
+    // The panel with details covers the bottom of the graph: keep the file in the visible part above it.
+    const covered = Math.max(0, canvas.getBoundingClientRect().bottom - details.panel.getBoundingClientRect().top);
+    if (!details.panel.hidden && covered > 0) graph.panBy({ x: 0, y: -Math.min(covered, canvas.clientHeight * .6) / 2 });
   }
 
   function populatePicker() {
@@ -460,6 +506,7 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
       graph.elements().not(involved).addClass('is-muted');
       element.addClass('is-picked');
     });
+    if (startHint) startHint.hidden = true;
     details.renderEdge(edge);
     status.textContent = `Связь: ${edge.source} → ${edge.target}`;
   }
@@ -504,6 +551,7 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     });
 
     details.render(path);
+    if (startHint) startHint.hidden = Boolean(path);
     if (path) {
       status.textContent = path;
       centerSelection();
@@ -564,6 +612,12 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     event.preventDefault();
     if (selectedPath) openFile(graph.getElementById(selectedPath).data('url'));
   }, { signal });
+  orderButton?.addEventListener('click', () => {
+    showNumbers = !showNumbers;
+    orderButton.setAttribute('aria-pressed', String(showNumbers));
+    relabel();
+  }, { signal });
+  startButton?.addEventListener('click', () => { if (order[0]) selectPath(order[0]); }, { signal });
   fitButton.addEventListener('click', fit, { signal });
   zoomIn.addEventListener('click', () => zoom(1.25), { signal });
   zoomOut.addEventListener('click', () => zoom(.8), { signal });
@@ -589,6 +643,9 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     view.style.removeProperty('--details-height');
     details.panel.remove();
     key.remove();
+    legend?.replaceChildren();
+    if (legend) legend.hidden = true;
+    if (startHint) startHint.hidden = true;
     listeners.abort();
     observer.disconnect();
     themeObserver.disconnect();
