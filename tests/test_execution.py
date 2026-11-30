@@ -114,6 +114,11 @@ class ExecutionApiTest(unittest.TestCase):
         self.assertEqual(client.get("/map/execution", params={**snapshot, "entry": "src/demo/cli.py::main"}).json()["steps"][0]["name"], "main")
         self.assertEqual(client.get("/map/execution", params={**snapshot, "sha": "6" * 40}).status_code, 409)
 
+        lines = client.get(data["lines_url"] + "&path=src/demo/cli.py&start=5&end=7").json()
+        self.assertEqual((lines["start"], lines["end"], lines["truncated"]), (5, 7, False))
+        self.assertEqual(lines["lines"][0], "def main():")
+        self.assertEqual(client.get(data["lines_url"] + "&path=nope.py&start=1&end=2").status_code, 404)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -162,6 +162,15 @@ class ExecutionResponse(BaseModel):
     entry: str
     steps: list[FlowStepResponse]
     truncated: bool
+    lines_url: str = ""
+
+
+class SourceLinesResponse(BaseModel):
+    path: str
+    start: int
+    end: int
+    lines: list[str]
+    truncated: bool
 
 
 class ProviderChoice(BaseModel):
@@ -715,6 +724,28 @@ def create_app(database: Path = DEFAULT_DATABASE) -> FastAPI:
                 for step in result.steps
             ],
             truncated=result.truncated,
+            lines_url=str(request.url_for("get_source_lines").include_query_params(
+                repository=snapshot.repository, sha=snapshot.sha,
+            )),
+        )
+
+    @app.get("/map/source-lines", response_model=SourceLinesResponse)
+    def get_source_lines(
+        response: Response, snapshot: Annotated[SnapshotIdentity, Query()],
+        path: Annotated[str, Query(min_length=1, max_length=300)],
+        start: Annotated[int, Query(ge=1)], end: Annotated[int, Query(ge=1)],
+    ) -> SourceLinesResponse:
+        response.headers["Cache-Control"] = "no-store"
+        with snapshot_errors():
+            files = storage.snapshot_python_files(database, snapshot.repository, snapshot.sha)
+        file = next((item for item in files if item.path == path), None)
+        if file is None:
+            raise HTTPException(404, "Файл не найден в этом снимке.")
+        lines, _ = dependencies.clipped_lines(file)
+        last = min(max(start, end), len(lines), start + dependencies.MAX_STEP_CODE_LINES - 1)
+        return SourceLinesResponse(
+            path=path, start=start, end=last, lines=lines[start - 1:last],
+            truncated=last < min(max(start, end), len(lines)),
         )
 
     @app.get("/map/edge-code", response_model=EdgeCodeResponse)

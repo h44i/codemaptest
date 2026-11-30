@@ -162,16 +162,11 @@ function ImportGraph({ active, snapshot, urls, openFile }) {
         </div>
       </div>
     </form>
-    <ul className="graph-legend" aria-label="Цвета файлов" hidden />
     <div className="graph-feedback">
       <p className="loading graph-status" role="status">{pending ? 'Загружаем граф…' : payload && !payload.data.nodes.length ? 'В снимке нет Python-файлов.' : ''}</p>
       {error && <><p className="error graph-error" role="alert">{error}</p>
         <button className="command graph-retry" type="button" onClick={() => { started.current = false; setAttempt(attempt + 1); }}>Повторить</button></>}
       <p className="sr-only graph-selection-status" role="status" />
-    </div>
-    <div className="graph-start-hint" hidden>
-      <p>Нажмите на файл или на стрелку между файлами</p>
-      <button className="command graph-start" type="button" hidden>Начать с файла 1</button>
     </div>
     <div className="graph-frame" aria-hidden="true"><div className="graph-canvas" /></div>
   </div>;

@@ -392,27 +392,13 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
   const usedRoles = Object.keys(ROLES).filter((role) => [...roles.values()].includes(role));
   const key = createKey(usedRoles);
   view.querySelector('.graph-key-slot')?.replaceChildren(key);
-  const legend = view.querySelector('.graph-legend');
-  legend?.replaceChildren(...usedRoles.map((role) => {
-    const item = element('li', 'graph-legend-item');
-    item.title = ROLES[role].hint;
-    item.append(element('i', `graph-swatch role-${role}`), ROLES[role].title);
-    return item;
-  }));
-  if (legend) legend.hidden = false;
   const order = readingOrder(paths, edges);
   const numbers = new Map(order.map((path, index) => [path, index + 1]));
   const orderButton = view.querySelector('.graph-order');
-  const startHint = view.querySelector('.graph-start-hint');
-  const startButton = view.querySelector('.graph-start');
   let showNumbers = Boolean(orderButton) && order.length > 1;
   if (orderButton) {
     orderButton.hidden = order.length < 2;
     orderButton.setAttribute('aria-pressed', String(showNumbers));
-  }
-  if (startButton) {
-    startButton.hidden = order.length < 2;
-    startButton.textContent = `Начать с файла 1: ${base(order[0] ?? '')}`;
   }
   const nodeLabel = (path) => {
     const number = showNumbers ? numbers.get(path) : undefined;
@@ -506,7 +492,6 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
       graph.elements().not(involved).addClass('is-muted');
       element.addClass('is-picked');
     });
-    if (startHint) startHint.hidden = true;
     details.renderEdge(edge);
     status.textContent = `Связь: ${edge.source} → ${edge.target}`;
   }
@@ -551,7 +536,6 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     });
 
     details.render(path);
-    if (startHint) startHint.hidden = Boolean(path);
     if (path) {
       status.textContent = path;
       centerSelection();
@@ -595,6 +579,7 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     if (near) selectEdge(edges[near.data('index')]);
     else selectPath('');
   });
+  graph.on('tap', 'node', (event) => selectPath(event.target.id()));
   graph.on('tap', 'edge', (event) => selectEdge(edges[event.target.data('index')]));
   graph.on('mousemove', (event) => {
     const overEdge = event.target === graph ? Boolean(edgeNear(event.renderedPosition)) : event.target.isEdge();
@@ -617,7 +602,6 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     orderButton.setAttribute('aria-pressed', String(showNumbers));
     relabel();
   }, { signal });
-  startButton?.addEventListener('click', () => { if (order[0]) selectPath(order[0]); }, { signal });
   fitButton.addEventListener('click', fit, { signal });
   zoomIn.addEventListener('click', () => zoom(1.25), { signal });
   zoomOut.addEventListener('click', () => zoom(.8), { signal });
@@ -643,9 +627,6 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     view.style.removeProperty('--details-height');
     details.panel.remove();
     key.remove();
-    legend?.replaceChildren();
-    if (legend) legend.hidden = true;
-    if (startHint) startHint.hidden = true;
     listeners.abort();
     observer.disconnect();
     themeObserver.disconnect();
