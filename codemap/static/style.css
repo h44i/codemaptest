@@ -915,6 +915,8 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
   align-items: start;
+  align-content: start;
+  grid-auto-rows: max-content;
   gap: .75rem;
   overflow: auto;
   padding: .75rem var(--edge) 1rem;
@@ -1340,3 +1342,14 @@ input:not([type='checkbox']):not([type='radio']):focus-visible, select:focus-vis
 .flow-calls { display: inline-flex; flex-wrap: wrap; gap: .25rem; margin-inline-start: 1rem; position: sticky; inset-inline-end: .5rem; }
 .flow-goto { padding: 0 .5rem; border: 1px solid var(--accent); border-radius: 999px; background: var(--surface); color: var(--accent); font: 600 .6875rem var(--mono); cursor: pointer; }
 .flow-more { margin: .375rem .25rem .125rem; }
+
+/* The badge carries the warning about AI mistakes as a tooltip */
+.graph-ai-badge { cursor: help; }
+.graph-ai-badge:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Repositories opened before (kept in this browser) */
+.history-list { margin-block-start: .75rem; }
+.history-row { display: flex; align-items: center; gap: .5rem; padding-block: .125rem; }
+.history-row .snapshot-open { flex: 1 1 auto; min-width: 0; }
+.history-when { color: var(--muted); font-size: .75rem; white-space: nowrap; }
+.history-state { color: var(--muted); font-size: .75rem; }

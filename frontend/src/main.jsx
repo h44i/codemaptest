@@ -4,6 +4,7 @@ import { requestJson, withQuery } from './api.js';
 import { Header } from './catalog.jsx';
 import { AssistantPanel } from './panel.jsx';
 import { Workbench } from './workbench.jsx';
+import { loadHistory, rememberRepository } from './history.js';
 import { mountSplitter } from '../../codemap/static/splitter.mjs';
 
 const narrowViewport = matchMedia('(max-width: 60rem)');
@@ -21,6 +22,7 @@ function App({ initial }) {
   const [center, setCenter] = useState(currentCenter);
   const [mobileView, setMobileView] = useState(initial.mobileView);
   const [error, setError] = useState('');
+  const [history, setHistory] = useState(loadHistory);
   const [pendingImport, setPendingImport] = useState(false);
   const snapshot = useMemo(() => view.snapshot && ({ repository: view.snapshot.repository, sha: view.snapshot.sha }),
     [view.snapshot?.repository, view.snapshot?.sha]);
@@ -70,6 +72,10 @@ function App({ initial }) {
     });
     return () => { splitter.current?.destroy(); splitter.current = null; };
   }, [snapshotKey]);
+
+  useEffect(() => {
+    if (snapshot) setHistory(rememberRepository(snapshot.repository));
+  }, [snapshot?.repository]);
 
   useEffect(() => {
     document.title = snapshot ? `${snapshot.repository} — CodeMap` : 'CodeMap';
@@ -180,7 +186,7 @@ function App({ initial }) {
   }
 
   return <main className={`workspace${snapshot ? '' : ' workspace-empty'}`} data-mobile-view={mobileView} data-center-view={center}>
-    <Header {...{ view, openSnapshot, panelOpen, openPanel, panelTrigger, disclosure }} pending={pendingImport}
+    <Header {...{ view, openSnapshot, panelOpen, openPanel, panelTrigger, disclosure }} pending={pendingImport} history={history} setHistory={setHistory}
       setPending={setPendingImport} onCatalog={(data) => setView((current) => ({ ...current, catalog: data.catalog }))} />
     {snapshot && <>
       <Workbench key={`workbench:${snapshotKey}`} {...{ view, snapshot, center, selectCenter, openFile, showTree, source, error }} />

@@ -159,13 +159,17 @@ function createDetails(nodes, edges, roleOf, insightUrl, edgeCodeUrl, onSelect, 
       }
       const { insight } = result;
       const head = element('h3', '', 'Что это за файл');
-      head.append(element('span', 'graph-ai-badge', 'описание от ИИ'));
+      const badge = element('span', 'graph-ai-badge', 'описание от ИИ');
+      const warning = 'ИИ читал только код этого файла и его связи, поэтому возможны неточности.';
+      badge.title = warning;
+      badge.tabIndex = 0;
+      badge.setAttribute('aria-label', `описание от ИИ. ${warning}`);
+      head.append(badge);
       block.append(head);
       const title = element('p', 'graph-ai-name');
       title.append(element('strong', '', insight.title), element('span', 'graph-ai-kind', insight.kind));
       block.append(title, element('p', '', insight.purpose));
       if (insight.flow) block.append(element('p', 'graph-lead', insight.flow));
-      block.append(element('p', 'graph-lead graph-ai-note', 'ИИ читал только код этого файла и его связи, поэтому возможны неточности.'));
       subtitle.textContent = insight.title;
       for (const part of insight.parts) {
         const item = symbolItems.get(part.name);
