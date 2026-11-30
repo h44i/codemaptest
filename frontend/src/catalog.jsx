@@ -12,7 +12,7 @@ const stages = {
 
 const whenOpened = (time) => new Date(time).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 
-function Catalog({ view, openSnapshot, onCatalog, focusDisclosure, pending, setPending, history, setHistory }) {
+function Catalog({ view, openSnapshot, onCatalog, focusDisclosure, pending, setPending, recent, setRecent }) {
   const [url, setUrl] = useState(view.initialImport.url);
   const [error, setError] = useState(view.initialImport.message);
   const [progress, setProgress] = useState('');
@@ -88,12 +88,12 @@ function Catalog({ view, openSnapshot, onCatalog, focusDisclosure, pending, setP
     </form>
     {error && <p className="error" role="alert">{error}</p>}
     <p className="loading import-status" role="status">{progress}</p>
-    {history.length > 0 && <section className="snapshot-catalog history-list" aria-labelledby="history-title">
+    {recent.length > 0 && <section className="snapshot-catalog history-list" aria-labelledby="history-title">
       <div className="snapshot-catalog-heading">
         <h2 id="history-title">Недавние репозитории</h2>
-        <button className="command" type="button" onClick={() => setHistory(clearHistory())}>Очистить</button>
+        <button className="command" type="button" onClick={() => setRecent(clearHistory())}>Очистить</button>
       </div>
-      <ul role="list">{history.map((item) => {
+      <ul role="list">{recent.map((item) => {
         const current = item.repository === view.snapshot?.repository;
         const saved = view.catalog.some((entry) => entry.repository === item.repository);
         return <li className="history-row" key={item.repository}>
@@ -104,7 +104,7 @@ function Catalog({ view, openSnapshot, onCatalog, focusDisclosure, pending, setP
               </button>}
           <span className="history-when">{whenOpened(item.openedAt)}</span>
           <button className="command" type="button" aria-label={`Убрать ${item.repository} из истории`}
-            onClick={() => setHistory(forgetRepository(item.repository))}>Убрать</button>
+            onClick={() => setRecent(forgetRepository(item.repository))}>Убрать</button>
         </li>;
       })}</ul>
     </section>}
@@ -172,13 +172,13 @@ function Commit({ sha }) {
   </div>;
 }
 
-export function Header({ view, openSnapshot, onCatalog, panelOpen, openPanel, panelTrigger, disclosure, pending, setPending, history, setHistory }) {
+export function Header({ view, openSnapshot, onCatalog, panelOpen, openPanel, panelTrigger, disclosure, pending, setPending, recent, setRecent }) {
   const { snapshot } = view;
   const focusDisclosure = () => { if (disclosure.current) disclosure.current.open = true; };
-  const catalog = <Catalog {...{ view, openSnapshot, onCatalog, focusDisclosure, pending, setPending, history, setHistory }} />;
+  const catalog = <Catalog {...{ view, openSnapshot, onCatalog, focusDisclosure, pending, setPending, recent, setRecent }} />;
   if (!snapshot) return <section className="repository-panel empty" aria-labelledby="empty-title">
     <header className="panel-heading">
-      <h1 id="empty-title">{view.catalog.length || history.length ? 'Выберите снимок' : 'Снимков пока нет'}</h1>
+      <h1 id="empty-title">{view.catalog.length || recent.length ? 'Выберите снимок' : 'Снимков пока нет'}</h1>
       <span className="brand">CodeMap</span>
       <ModelSwitch url={view.urls?.llm} />
       <ThemeToggle />

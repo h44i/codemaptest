@@ -22,7 +22,7 @@ function App({ initial }) {
   const [center, setCenter] = useState(currentCenter);
   const [mobileView, setMobileView] = useState(initial.mobileView);
   const [error, setError] = useState('');
-  const [history, setHistory] = useState(loadHistory);
+  const [recent, setRecent] = useState(loadHistory);
   const [pendingImport, setPendingImport] = useState(false);
   const snapshot = useMemo(() => view.snapshot && ({ repository: view.snapshot.repository, sha: view.snapshot.sha }),
     [view.snapshot?.repository, view.snapshot?.sha]);
@@ -74,7 +74,7 @@ function App({ initial }) {
   }, [snapshotKey]);
 
   useEffect(() => {
-    if (snapshot) setHistory(rememberRepository(snapshot.repository));
+    if (snapshot) setRecent(rememberRepository(snapshot.repository));
   }, [snapshot?.repository]);
 
   useEffect(() => {
@@ -186,7 +186,7 @@ function App({ initial }) {
   }
 
   return <main className={`workspace${snapshot ? '' : ' workspace-empty'}`} data-mobile-view={mobileView} data-center-view={center}>
-    <Header {...{ view, openSnapshot, panelOpen, openPanel, panelTrigger, disclosure }} pending={pendingImport} history={history} setHistory={setHistory}
+    <Header {...{ view, openSnapshot, panelOpen, openPanel, panelTrigger, disclosure }} pending={pendingImport} recent={recent} setRecent={setRecent}
       setPending={setPendingImport} onCatalog={(data) => setView((current) => ({ ...current, catalog: data.catalog }))} />
     {snapshot && <>
       <Workbench key={`workbench:${snapshotKey}`} {...{ view, snapshot, center, selectCenter, openFile, showTree, source, error }} />
