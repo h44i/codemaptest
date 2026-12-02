@@ -1,3 +1,4 @@
+import { Icon } from './icons.jsx';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { requestJson, streamAnswer, tabArrow, withQuery } from './api.js';
 import { ASK_EVENT } from './ask.js';
@@ -231,7 +232,7 @@ export function AssistantPanel({ snapshot, urls, open, activeTab, setActiveTab, 
           tabIndex={activeTab === name ? 0 : -1} aria-selected={activeTab === name} aria-controls={`${name}-content`}
           onClick={() => setActiveTab(name)}>{tabs[name]}</button>)}
       </div>
-      <button className="command question-dismiss" type="button" onClick={close}>Закрыть</button>
+      <button className="command question-dismiss" type="button" onClick={close} title="Закрыть панель" aria-label="Закрыть панель"><Icon name="close" /></button>
     </header>
     <div id="inspector-content" className="question-tab-panel inspector-tab-panel" role="tabpanel" aria-labelledby="inspector-tab"
       hidden={!(open && activeTab === 'inspector' && place === 'right')}>

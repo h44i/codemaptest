@@ -251,7 +251,7 @@ export function Workbench({ view, snapshot, center, selectCenter, openFile, show
           {...{ snapshot, openFile, showTree, source }} />
       </div>
       <ImportGraph active={center === 'graph'} urls={view.urls} {...{ graph, openFile }} retryGraph={() => setAttempt(attempt + 1)} />
-      <ExecutionFlow active={center === 'flow'} {...{ snapshot, urls: view.urls, openFile, roles }} />
+      <ExecutionFlow active={center === 'flow'} {...{ snapshot, urls: view.urls, openFile }} />
     </div>
   </div>;
 }
