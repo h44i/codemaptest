@@ -1,0 +1,111 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { dependencyLayers, layoutNumbers, readingOrder } from '../../codemap/static/dependency-layers.mjs';
+import { badgeImage, bendsAsSegments, distanceToPolyline, folderLabel, groupedPositions, routeEdges } from '../../codemap/static/graph-layout.mjs';
+
+const edge = (source, target, line = 1) => ({ source, target, lines: [line], names: ['x'], uses: [] });
+const paths = [
+  'src/app/__init__.py', 'src/app/__main__.py', 'src/app/analysis.py', 'src/app/report.py', 'src/app/parsers.py',
+  'src/app/models.py', 'src/app/errors.py', 'tests/test_analysis.py', 'tests/test_cli.py', 'tests/test_parsers.py',
+];
+const edges = [
+  edge('src/app/__main__.py', 'src/app/analysis.py', 5), edge('src/app/__main__.py', 'src/app/report.py', 6),
+  edge('src/app/analysis.py', 'src/app/parsers.py'), edge('src/app/analysis.py', 'src/app/errors.py', 3),
+  edge('src/app/report.py', 'src/app/parsers.py'), edge('src/app/parsers.py', 'src/app/models.py'),
+  edge('src/app/parsers.py', 'src/app/errors.py', 3), edge('src/app/models.py', 'src/app/errors.py'),
+  edge('tests/test_analysis.py', 'src/app/analysis.py'), edge('tests/test_cli.py', 'src/app/__main__.py'),
+  edge('tests/test_parsers.py', 'src/app/parsers.py'), edge('tests/test_parsers.py', 'src/app/errors.py', 2),
+];
+const isTest = (path) => path.startsWith('tests/');
+
+test('the free view groups files by folder, code first and tests last', () => {
+  const layers = dependencyLayers(paths, edges);
+  const numbers = layoutNumbers(readingOrder(paths, edges), layers);
+  const { groups, positions } = groupedPositions(paths, layers, isTest, numbers);
+  assert.deepEqual(groups.map((group) => group.folder), ['src/app', 'tests']);
+  assert.equal(positions.size, paths.length);
+  // numbered files come first and in their order; the file nobody uses goes after them
+  const code = groups[0].paths;
+  assert.equal(code.at(-1), 'src/app/__init__.py');
+  const order = code.filter((path) => numbers.has(path)).map((path) => numbers.get(path));
+  assert.deepEqual(order, [...order].sort((a, b) => a - b));
+});
+
+test('the free view is repeatable and blocks never overlap', () => {
+  const layers = dependencyLayers(paths, edges);
+  const first = groupedPositions(paths, layers, isTest);
+  const second = groupedPositions([...paths].reverse(), layers, isTest);
+  assert.deepEqual([...first.positions].sort(), [...second.positions].sort());
+  const points = [...first.positions.values()];
+  for (let a = 0; a < points.length; a += 1) {
+    for (let b = a + 1; b < points.length; b += 1) {
+      const apart = Math.abs(points[a].x - points[b].x) >= 232 || Math.abs(points[a].y - points[b].y) >= 96;
+      assert.ok(apart, `blocks ${a} and ${b} are too close`);
+    }
+  }
+});
+
+test('one folder gives one group, a large folder grows in columns and rows', () => {
+  const flat = Array.from({ length: 30 }, (_, index) => `pkg/m${index}.py`);
+  const { groups, positions } = groupedPositions(flat, [flat]);
+  assert.equal(groups.length, 1);
+  const columns = new Set([...positions.values()].map(({ x }) => x)).size;
+  assert.ok(columns > 1 && columns <= 7);
+  assert.equal(folderLabel(''), 'корень проекта');
+  assert.equal(folderLabel('a/b/c/d'), '…/c/d');
+  assert.equal(folderLabel('src/app'), 'src/app');
+});
+
+test('arrows with right angles do not run through other blocks', () => {
+  const layers = dependencyLayers(paths, edges);
+  const boxes = new Map();
+  layers.forEach((layer, row) => layer.forEach((path, column) => {
+    boxes.set(path, { x: (column - (layer.length - 1) / 2) * 236, y: row * 108, w: 180, h: 56 });
+  }));
+  const routes = routeEdges(boxes, edges);
+  assert.equal(routes.length, edges.length);
+  for (const { index, start, end, bends } of routes) {
+    const line = [start, ...bends, end];
+    for (let i = 1; i < line.length; i += 1) {
+      const a = line[i - 1];
+      const b = line[i];
+      assert.ok(a.x === b.x || a.y === b.y, `arrow ${index} has a slanted piece`);
+      for (const [path, box] of boxes) {
+        if (path === edges[index].source || path === edges[index].target) continue;
+        const inside = Math.max(a.x, b.x) > box.x - box.w / 2 && Math.min(a.x, b.x) < box.x + box.w / 2
+          && Math.max(a.y, b.y) > box.y - box.h / 2 && Math.min(a.y, b.y) < box.y + box.h / 2;
+        assert.ok(!inside, `arrow ${index} runs through ${path}`);
+      }
+    }
+  }
+});
+
+test('arrows that enter one side of a block are spread apart', () => {
+  const boxes = new Map([
+    ['a', { x: 0, y: 0, w: 160, h: 50 }], ['b', { x: 300, y: 0, w: 160, h: 50 }], ['c', { x: 150, y: 200, w: 160, h: 50 }],
+  ]);
+  const routes = routeEdges(boxes, [edge('a', 'c'), edge('b', 'c')]);
+  assert.notEqual(routes[0].end.x, routes[1].end.x);
+});
+
+test('bends are described for Cytoscape as place and distance along the line', () => {
+  const from = { x: 0, y: 0 };
+  const to = { x: 100, y: 0 };
+  const { weights, distances } = bendsAsSegments({ bends: [{ x: 25, y: 10 }, { x: 75, y: 10 }], from, to });
+  assert.deepEqual(weights, [0.25, 0.75]);
+  assert.deepEqual(distances, [10, 10]);
+});
+
+test('a click is measured against every piece of a broken line', () => {
+  const line = [{ x: 0, y: 0 }, { x: 0, y: 100 }, { x: 100, y: 100 }];
+  assert.equal(distanceToPolyline({ x: 3, y: 50 }, line), 3);
+  assert.equal(distanceToPolyline({ x: 60, y: 96 }, line), 4);
+  assert.ok(distanceToPolyline({ x: 60, y: 40 }, line) > 30);
+});
+
+test('the number badge is an image that carries the number', () => {
+  const uri = badgeImage(7, '#111', '#fff');
+  assert.ok(uri.startsWith('data:image/svg+xml'));
+  assert.ok(decodeURIComponent(uri).includes('>7</text>'));
+});

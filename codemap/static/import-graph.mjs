@@ -3,13 +3,14 @@ import { getPlace, subscribePlace, revealInspector } from './inspector-place.mjs
 import { dependencyLayers, impactOf, layoutNumbers, loadOrder, fileRole, plural, readingOrder, ROLES } from './dependency-layers.mjs';
 import { mountSplitter } from './splitter.mjs';
 import { createEdgeView } from './edge-code.mjs';
+import { badgeImage, bendsAsSegments, distanceToPolyline, folderLabel, groupedPositions, routeEdges } from './graph-layout.mjs';
 
 function graphStyle(canvas) {
   const colors = getComputedStyle(canvas);
   const token = (name, fallback) => colors.getPropertyValue(name).trim() || fallback;
   return [
     {
-      selector: 'node',
+      selector: 'node[width]',
       style: {
         shape: 'round-rectangle', width: 'data(width)', height: 'data(height)',
         label: 'data(label)', color: token('--selected-ink'), 'font-family': token('--mono').split(',')[0].replaceAll("'", ''), 'font-size': 14, 'line-height': 1.25,
@@ -52,9 +53,43 @@ function graphStyle(canvas) {
       style: { 'border-width': 4, 'z-index': 2 },
     },
     { selector: 'node.is-filtered', style: { display: 'none' } },
+    // Folder blocks of the free view: a quiet frame that only groups files.
+    {
+      selector: 'node.folder',
+      style: {
+        shape: 'round-rectangle', 'background-color': token('--hover'), 'background-opacity': .6,
+        'border-width': 1, 'border-style': 'dashed', 'border-color': token('--control-line'), padding: 22, events: 'no', 'z-index': 0,
+        label: 'data(label)', color: token('--muted'), 'font-size': 13, 'font-weight': 700, 'text-valign': 'top', 'text-halign': 'center',
+        'text-margin-y': -8, 'text-wrap': 'none', 'min-zoomed-font-size': 6,
+      },
+    },
+    // "Схема": right-angle arrows, number badges on the corners, plain words on the arrows of the chosen file.
+    {
+      selector: 'edge.scheme',
+      style: {
+        'curve-style': 'segments', 'segment-weights': 'data(segW)', 'segment-distances': 'data(segD)', 'edge-distances': 'node-position',
+        'source-endpoint': 'data(srcEp)', 'target-endpoint': 'data(tgtEp)',
+      },
+    },
+    { selector: 'edge.scheme.straight', style: { 'curve-style': 'straight' } },
+    { selector: 'edge.scheme.is-related', style: { label: 'data(hint)', 'text-wrap': 'none' } },
+    {
+      selector: 'node.scheme.has-badge',
+      style: {
+        'background-image': 'data(badge)', 'background-fit': 'none', 'background-clip': 'none', 'background-image-containment': 'over',
+        'background-width': 22, 'background-height': 22, 'background-position-x': -9, 'background-position-y': -9, 'bounds-expansion': 14,
+      },
+    },
+    {
+      selector: 'node.scheme.is-focused',
+      style: { 'background-color': token('--accent'), color: token('--surface', '#fff'), 'border-color': token('--accent'), 'border-width': 2 },
+    },
   ];
 }
 
+
+// Which side of the line between two blocks the bends of Cytoscape are measured to.
+const SEGMENT_SIDE = 1;
 
 const base = (path) => path.split('/').at(-1);
 const folder = (path) => path.split('/').slice(0, -1).join('/');
@@ -89,6 +124,7 @@ function createDetails(nodes, edges, roleOf, insightUrl, edgeCodeUrl, onSelect, 
   let request;
   let renderId = 0;
   let edgeView = null;
+  let wide = false; // the file description is spread over the whole graph area
   const symbols = new Map(nodes.map(({ path, symbols: list }) => [path, list ?? []]));
   const outgoing = new Map(nodes.map(({ path }) => [path, []]));
   const incoming = new Map(nodes.map(({ path }) => [path, []]));
@@ -217,7 +253,13 @@ function createDetails(nodes, edges, roleOf, insightUrl, edgeCodeUrl, onSelect, 
   function leaveEdge() {
     edgeView?.destroy();
     edgeView = null;
-    dock.classList.remove('is-expanded');
+  }
+
+  // One button for both kinds of description: the file card and the arrow card fill the graph area and shrink back.
+  function collapseWide() {
+    const button = dock.querySelector('.node-expand[aria-expanded="true"], .edge-expand[aria-expanded="true"]');
+    if (button) { button.click(); return true; }
+    return false;
   }
 
   function renderEdge(edge) {
@@ -225,6 +267,7 @@ function createDetails(nodes, edges, roleOf, insightUrl, edgeCodeUrl, onSelect, 
     renderId += 1;
     request?.abort();
     leaveEdge();
+    dock.classList.remove('is-expanded');
     dock.hidden = false;
     panel.hidden = collapsed;
     if (collapsed) return;
@@ -242,8 +285,9 @@ function createDetails(nodes, edges, roleOf, insightUrl, edgeCodeUrl, onSelect, 
     renderId += 1;
     request?.abort();
     leaveEdge();
-    if (!path) { dock.hidden = true; return; }
+    if (!path) { wide = false; dock.classList.remove('is-expanded'); dock.hidden = true; return; }
     dock.hidden = false;
+    dock.classList.toggle('is-expanded', wide && !collapsed);
     panel.hidden = collapsed;
     if (collapsed) return;
     const role = roleOf(path);
@@ -264,7 +308,18 @@ function createDetails(nodes, edges, roleOf, insightUrl, edgeCodeUrl, onSelect, 
     const close = element('button', 'command', 'Закрыть');
     close.type = 'button';
     close.addEventListener('click', onClose);
-    actions.append(open, close);
+    const expand = element('button', 'command node-expand', wide ? 'Свернуть' : 'Развернуть');
+    expand.type = 'button';
+    expand.title = 'Показать описание на всю область графа';
+    expand.setAttribute('aria-expanded', String(wide));
+    expand.addEventListener('click', () => {
+      wide = !wide;
+      dock.classList.toggle('is-expanded', wide);
+      expand.textContent = wide ? 'Свернуть' : 'Развернуть';
+      expand.setAttribute('aria-expanded', String(wide));
+      panel.scrollTop = 0;
+    });
+    actions.append(open, expand, close);
     head.append(titles, actions);
 
     const summary = element('p', 'graph-summary');
@@ -331,7 +386,7 @@ function createDetails(nodes, edges, roleOf, insightUrl, edgeCodeUrl, onSelect, 
     panel.scrollTop = 0;
   }
 
-  return { panel: dock, resizer, render, renderEdge, setCollapsed: (value) => { collapsed = value; } };
+  return { panel: dock, resizer, render, renderEdge, collapseWide, setCollapsed: (value) => { collapsed = value; } };
 }
 
 function createKey(roles) {
@@ -352,7 +407,8 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
   const picker = controls.elements.file;
   const query = controls.elements['graph-query'];
   const layoutButtons = [...controls.querySelectorAll('[data-layout]')];
-  let layoutMode = 'layers';
+  let layoutMode = 'layers'; // what the buttons ask for: 'layers', 'scheme' or 'free'
+  let activeMode = 'layers'; // what is drawn now
   const open = controls.querySelector('button[type="submit"]');
   const fitButton = view.querySelector('.graph-fit');
   const zoomIn = view.querySelector('.graph-zoom-in');
@@ -362,7 +418,6 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
   const { signal } = listeners;
   const columns = Math.ceil(Math.sqrt(nodes.length));
   const paths = nodes.map(({ path }) => path);
-  const coseLayout = { name: 'cose', animate: false, fit: false, componentSpacing: 28, idealEdgeLength: 64 };
   const layersFirst = true;
   function layeredPositions() {
     const positions = new Map();
@@ -433,7 +488,7 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     orderButton.setAttribute('aria-pressed', String(showNumbers));
   }
   const nodeLabel = (path) => {
-    const number = showNumbers ? numbers.get(path) : undefined;
+    const number = showNumbers && activeMode !== 'scheme' ? numbers.get(path) : undefined;
     return `${number ? `${number} · ` : ''}${shorten(base(path), 24)}\n${ROLES[roleOf(path)].title}`;
   };
   const weight = ({ path, rank }) => rank ?? importers.get(path).size;
@@ -456,9 +511,9 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
           position: layerPositions?.get(path) ?? { x: (index % columns) * 210, y: Math.floor(index / columns) * 180 },
         };
       }),
-      edges: edges.map(({ source, target, names }, index) => ({ data: { id: `import-${index}`, source, target, index, label: edgeLabel(names) } })),
+      edges: edges.map(({ source, target, names }, index) => ({ data: { id: `import-${index}`, source, target, index, label: edgeLabel(names), hint: '' } })),
     },
-    layout: layersFirst ? { name: 'preset', fit: false } : coseLayout,
+    layout: { name: 'preset', fit: false },
     minZoom: .005,
     maxZoom: 2,
     autounselectify: true,
@@ -467,17 +522,27 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
 
   // Square layout bounds reserve label width when CoSE packs disconnected components.
   graph.batch(() => graph.nodes().forEach((node) => node.style('height', node.data('height'))));
-  const recolor = () => graph.style(graphStyle(canvas)).update();
+  const recolor = () => { graph.style(graphStyle(canvas)).update(); decorate(); };
   const themeObserver = new MutationObserver(recolor);
   themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   matchMedia('(prefers-contrast: more)').addEventListener('change', recolor, { signal });
   let matches;
-  let layered = layersFirst;
-  if (layersFirst) {
-    graph.nodes().ungrabify();
-  }
-  const relabel = () => graph.batch(() => graph.nodes().forEach((node) => node.data('label', nodeLabel(node.id()))));
-  let cosePositions;
+  const fileNodes = () => graph.nodes().not('.folder');
+  fileNodes().ungrabify();
+  // Labels and number badges depend on the view, the numbers switch and the theme.
+  const decorate = () => {
+    const tokens = getComputedStyle(canvas);
+    const fill = tokens.getPropertyValue('--ink').trim() || '#222';
+    const ink = tokens.getPropertyValue('--surface').trim() || '#fff';
+    graph.batch(() => fileNodes().forEach((node) => {
+      const number = numbers.get(node.id());
+      node.data('label', nodeLabel(node.id()));
+      if (number) node.data('badge', badgeImage(number, fill, ink));
+      node.toggleClass('has-badge', activeMode === 'scheme' && showNumbers && Boolean(number));
+    }));
+  };
+  const relabel = decorate;
+  let freePositions;
 
   const visible = () => canvas.clientWidth > 0 && canvas.clientHeight > 0;
   function fit() {
@@ -492,6 +557,29 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
       graph.zoom(floor);
       graph.pan({ x: canvas.clientWidth / 2 - ((box.x1 + box.x2) / 2) * floor, y: 24 - box.y1 * floor });
     }
+  }
+
+  // Switching the view must not throw the camera away: the zoom stays, and one block stays where it was on the screen.
+  function cameraAnchor() {
+    if (!visible()) return null;
+    let node = selectedPath ? graph.getElementById(selectedPath) : null;
+    if (!node || node.empty() || node.hasClass('is-filtered')) {
+      const centre = { x: graph.width() / 2, y: graph.height() / 2 };
+      let nearest = Infinity;
+      node = null;
+      fileNodes().filter((item) => !item.hasClass('is-filtered')).forEach((item) => {
+        const at = item.renderedPosition();
+        const distance = Math.hypot(at.x - centre.x, at.y - centre.y);
+        if (distance < nearest) { nearest = distance; node = item; }
+      });
+    }
+    return node ? { id: node.id(), at: { ...node.renderedPosition() } } : null;
+  }
+
+  function keepCamera(anchor) {
+    if (!anchor) { fit(); return; }
+    const now = graph.getElementById(anchor.id).renderedPosition();
+    graph.panBy({ x: anchor.at.x - now.x, y: anchor.at.y - now.y });
   }
 
   function centerSelection() {
@@ -520,7 +608,7 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     const involved = element.union(element.connectedNodes());
     graph.batch(() => {
       graph.elements().removeClass('is-focused is-related is-muted is-filtered is-picked');
-      graph.elements().not(involved).addClass('is-muted');
+      graph.elements().not(involved).not('.folder').addClass('is-muted');
       element.addClass('is-picked');
     });
     details.renderEdge(edge);
@@ -534,16 +622,16 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     let bestDistance = 8;
     graph.edges().forEach((candidate) => {
       if (candidate.hasClass('is-filtered') || candidate.source().hasClass('is-filtered') || candidate.target().hasClass('is-filtered')) return;
-      const a = candidate.renderedSourceEndpoint();
-      const b = candidate.renderedTargetEndpoint();
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      const length = dx * dx + dy * dy;
-      const t = length ? Math.max(0, Math.min(1, ((position.x - a.x) * dx + (position.y - a.y) * dy) / length)) : 0;
-      const distance = Math.hypot(position.x - (a.x + t * dx), position.y - (a.y + t * dy));
+      const bends = candidate.hasClass('scheme') ? (candidate.renderedSegmentPoints?.() ?? []) : [];
+      const distance = distanceToPolyline(position, [candidate.renderedSourceEndpoint(), ...bends, candidate.renderedTargetEndpoint()]);
       if (distance < bestDistance) { best = candidate; bestDistance = distance; }
     });
     return best;
+  }
+
+  // A folder frame with nothing left inside disappears together with its files.
+  function syncFolders() {
+    graph.nodes('.folder').forEach((folder) => folder.toggleClass('is-filtered', folder.children().every((child) => child.hasClass('is-filtered'))));
   }
 
   function selectPath(path) {
@@ -558,13 +646,15 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     graph.batch(() => {
       graph.elements().removeClass('is-focused is-related is-muted is-filtered is-picked');
       if (path) {
-        graph.elements().not(neighborhood).addClass('is-muted');
+        graph.elements().not(neighborhood).not('.folder').addClass('is-muted');
+        neighborhood.edges().forEach((edge) => edge.data('hint', edge.target().id() === path ? 'его подключают' : 'использует'));
         neighborhood.edges().addClass('is-related');
         node.addClass('is-focused');
       }
       if (filtering) {
-        graph.nodes().not(neighborhood).filter((candidate) => !matches.has(candidate.id())).addClass('is-filtered');
+        fileNodes().not(neighborhood).filter((candidate) => !matches.has(candidate.id())).addClass('is-filtered');
       }
+      syncFolders();
     });
 
     details.render(path);
@@ -583,22 +673,68 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     selectPath(matches.has(selectedPath) ? selectedPath : firstMatch ?? '');
   }
 
+  const freeArrangement = () => groupedPositions(paths, dependencyLayers(paths, edges), (path) => roleOf(path) === 'test', numbers);
+
+  // Folder frames exist only in the free view: they are real parents of the file blocks, so a dragged block keeps its frame in step.
+  function addFolders(groups) {
+    if (groups.length < 2) return;
+    graph.add(groups.map(({ folder }) => ({ group: 'nodes', classes: 'folder', data: { id: `folder:${folder}`, label: folderLabel(folder) } })));
+    for (const { folder, paths: members } of groups) for (const path of members) graph.getElementById(path).move({ parent: `folder:${folder}` });
+  }
+
+  function removeFolders() {
+    const folders = graph.nodes('.folder');
+    if (folders.empty()) return;
+    fileNodes().move({ parent: null });
+    graph.remove(folders);
+  }
+
+  // Right-angle arrows of "Схема": the routes depend only on where blocks stand, so they are found once.
+  let schemeRouted = false;
+  function routeScheme() {
+    if (schemeRouted) return;
+    schemeRouted = true;
+    const boxes = new Map(fileNodes().map((node) => [node.id(), { x: node.position('x'), y: node.position('y'), w: node.data('width'), h: node.data('height') }]));
+    graph.batch(() => {
+      for (const route of routeEdges(boxes, edges)) {
+        const { weights, distances } = bendsAsSegments(route, SEGMENT_SIDE);
+        const edge = graph.getElementById(`import-${route.index}`);
+        edge.data({
+          segW: weights.join(' '), segD: distances.join(' '),
+          srcEp: `${route.start.x - route.from.x}px ${route.start.y - route.from.y}px`,
+          tgtEp: `${route.end.x - route.to.x}px ${route.end.y - route.to.y}px`,
+        });
+        edge.toggleClass('straight', route.bends.length === 0);
+      }
+    });
+  }
+
   function changeLayout() {
-    const useLayers = layoutMode === 'layers';
-    if (layered === useLayers) return;
-    layered = useLayers;
-    const graphNodes = graph.nodes();
-    if (layered) {
-      cosePositions = new Map(graphNodes.map((node) => [node.id(), { ...node.position() }]));
-      layerPositions ??= layeredPositions();
-      graphNodes.ungrabify().positions((node) => layerPositions.get(node.id()));
-    } else {
-      graphNodes.grabify();
-      if (cosePositions) graphNodes.positions((node) => cosePositions.get(node.id()));
-      else graph.layout(coseLayout).run();
+    if (activeMode === layoutMode) return;
+    const anchor = cameraAnchor();
+    if (activeMode === 'free') {
+      freePositions = new Map(fileNodes().map((node) => [node.id(), { ...node.position() }]));
+      graph.batch(removeFolders);
     }
-    if (selectedPath) centerSelection();
-    else fit();
+    activeMode = layoutMode;
+    graph.batch(() => {
+      const blocks = fileNodes();
+      if (activeMode === 'scheme') { layerPositions ??= layeredPositions(); blocks.positions((node) => layerPositions.get(node.id())); routeScheme(); }
+      graph.elements().toggleClass('scheme', activeMode === 'scheme');
+      if (activeMode === 'free') {
+        const arranged = freeArrangement();
+        freePositions ??= arranged.positions;
+        blocks.grabify().positions((node) => freePositions.get(node.id()));
+        addFolders(arranged.groups);
+      } else {
+        layerPositions ??= layeredPositions();
+        blocks.ungrabify().positions((node) => layerPositions.get(node.id()));
+      }
+    });
+    syncFolders();
+    decorate();
+    graph.forceRender();
+    keepCamera(anchor);
   }
 
   function zoom(factor) {
@@ -632,6 +768,11 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
       changeLayout();
     }, { signal });
   }
+  // Escape shrinks the wide card back, wherever the focus is (the button that had it is redrawn when another file is chosen).
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || view.hidden || !view.isConnected) return;
+    if (details.collapseWide()) { event.preventDefault(); event.stopPropagation(); }
+  }, { signal, capture: true });
   controls.addEventListener('submit', (event) => {
     event.preventDefault();
     if (selectedPath) openFile(graph.getElementById(selectedPath).data('url'));

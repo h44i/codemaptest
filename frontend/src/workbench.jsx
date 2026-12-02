@@ -132,13 +132,14 @@ function ImportGraph({ active, urls, graph, retryGraph, openFile }) {
     <form className="graph-controls" hidden={!data?.nodes.length}>
       <label className="sr-only" htmlFor="graph-query">Найти модуль</label>
       <input id="graph-query" name="graph-query" type="search" placeholder="Поиск…" autoComplete="off" />
-      <div className="graph-layout" role="group" aria-label="Как расположить файлы">
-        <button className="command" type="button" data-layout="layers" aria-pressed="true">По слоям</button>
-        <button className="command" type="button" data-layout="cose" aria-pressed="false">Свободно</button>
+      <div className="graph-layout" role="group" aria-label="Как показать файлы">
+        <button className="command" type="button" data-layout="layers" aria-pressed="true" title="Слои: сверху файлы, которые подключают другие, внизу — на что все опираются">По слоям</button>
+        <button className="command" type="button" data-layout="scheme" aria-pressed="false" title="Те же слои, но линии с прямыми углами, номера на углах блоков и подписи у связей выбранного файла">Схема</button>
+        <button className="command" type="button" data-layout="free" aria-pressed="false" title="Файлы разложены по папкам ровными рядами; блоки можно двигать">Свободно</button>
       </div>
       <button className="command graph-order" type="button" aria-pressed="true" title="Номера показывают, в каком порядке удобно читать файлы: сверху вниз">Номера</button>
       <details className="graph-more">
-        <summary className="command">Список файлов</summary>
+        <summary className="command" title="Выбрать файл из списка">Файлы</summary>
         <div className="graph-more-panel">
           <label htmlFor="graph-file">Модуль</label><select id="graph-file" name="file" />
           <button className="command" type="submit">Открыть файл</button>
