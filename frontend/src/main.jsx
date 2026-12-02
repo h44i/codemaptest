@@ -5,6 +5,7 @@ import { Header } from './catalog.jsx';
 import { AssistantPanel } from './panel.jsx';
 import { Workbench } from './workbench.jsx';
 import { loadHistory, rememberRepository } from './history.js';
+import { REVEAL_EVENT } from '../../codemap/static/inspector-place.mjs';
 import { mountSplitter } from '../../codemap/static/splitter.mjs';
 
 const narrowViewport = matchMedia('(max-width: 60rem)');
@@ -73,6 +74,18 @@ function App({ initial }) {
     return () => { splitter.current?.destroy(); splitter.current = null; };
   }, [snapshotKey]);
 
+  // The inspector sits in the right panel: show it when a file or an arrow is selected (not over the graph on a phone).
+  useEffect(() => {
+    function reveal() {
+      if (narrowViewport.matches) return;
+      setActiveTab('inspector');
+      setPanelOpen(true);
+      splitter.current?.expand();
+    }
+    window.addEventListener(REVEAL_EVENT, reveal);
+    return () => window.removeEventListener(REVEAL_EVENT, reveal);
+  }, []);
+
   useEffect(() => {
     if (snapshot) setRecent(rememberRepository(snapshot.repository));
   }, [snapshot?.repository]);
@@ -96,7 +109,7 @@ function App({ initial }) {
     requestAnimationFrame(() => {
       const recent = sourceReturn.current;
       sourceReturn.current = null;
-      const targets = { questions: '#code-question', map: '#map-tab', search: '#code-search' };
+      const targets = { inspector: '#inspector-tab', questions: '#code-question', map: '#map-tab', search: '#code-search' };
       if (recent?.isConnected && recent.getClientRects().length) recent.focus({ preventScroll: true });
       else panel.current?.querySelector(targets[activeTab])?.focus({ preventScroll: true });
     });

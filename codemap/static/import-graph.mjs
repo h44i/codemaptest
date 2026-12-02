@@ -1,4 +1,5 @@
 import cytoscape from './vendor/cytoscape.esm.min.mjs';
+import { getPlace, subscribePlace, revealInspector } from './inspector-place.mjs';
 import { dependencyLayers, loadOrder, fileRole, plural, readingOrder, ROLES } from './dependency-layers.mjs';
 import { mountSplitter } from './splitter.mjs';
 import { createEdgeView } from './edge-code.mjs';
@@ -367,6 +368,15 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     (path) => openFile(graph.getElementById(path).data('url')),
   );
   view.append(details.panel);
+  // The description of the selected file lives under the graph or, by the person's choice, in the right panel.
+  const placeDock = () => {
+    const slot = document.getElementById('inspector-slot');
+    const inPanel = getPlace() === 'right' && Boolean(slot);
+    if (inPanel) { if (details.panel.parentElement !== slot) slot.prepend(details.panel); }
+    else if (details.panel.parentElement !== view) view.append(details.panel);
+    details.panel.classList.toggle('is-in-panel', inPanel);
+    return inPanel;
+  };
   const splitter = mountSplitter(details.resizer, {
     axis: 'y', sign: -1, label: 'Высота панели с описанием файла', storageKey: 'codemap.graph-details-height',
     minimum: () => 96,
@@ -474,7 +484,7 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     graph.center(graph.getElementById(selectedPath));
     // The panel with details covers the bottom of the graph: keep the file in the visible part above it.
     const covered = Math.max(0, canvas.getBoundingClientRect().bottom - details.panel.getBoundingClientRect().top);
-    if (!details.panel.hidden && covered > 0) graph.panBy({ x: 0, y: -Math.min(covered, canvas.clientHeight * .6) / 2 });
+    if (!details.panel.hidden && details.panel.parentElement === view && covered > 0) graph.panBy({ x: 0, y: -Math.min(covered, canvas.clientHeight * .6) / 2 });
   }
 
   function populatePicker() {
@@ -497,6 +507,7 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
       element.addClass('is-picked');
     });
     details.renderEdge(edge);
+    if (getPlace() === 'right') revealInspector();
     status.textContent = `Связь: ${edge.source} → ${edge.target}`;
   }
 
@@ -540,6 +551,7 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     });
 
     details.render(path);
+    if (path && getPlace() === 'right') revealInspector();
     if (path) {
       status.textContent = path;
       centerSelection();
@@ -606,6 +618,13 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     orderButton.setAttribute('aria-pressed', String(showNumbers));
     relabel();
   }, { signal });
+  const stopPlace = subscribePlace((place) => {
+    placeDock();
+    if (place === 'right') revealInspector();
+    else if (selectedPath) centerSelection();
+  });
+  signal.addEventListener('abort', stopPlace);
+  placeDock();
   fitButton.addEventListener('click', fit, { signal });
   zoomIn.addEventListener('click', () => zoom(1.25), { signal });
   zoomOut.addEventListener('click', () => zoom(.8), { signal });

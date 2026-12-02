@@ -1,12 +1,14 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { requestJson, streamAnswer, tabArrow, withQuery } from './api.js';
+import { getPlace, subscribePlace } from '../../codemap/static/inspector-place.mjs';
 import { GuideResults, HistoryEntries, MapEntries, SearchResults } from './discovery.jsx';
 
 const stages = {
   searching: 'Ищем фрагменты…', generating: 'Готовим ответ…', verifying: 'Проверяем источники…',
 };
-const tabs = { questions: 'Вопросы', map: 'Карта', search: 'Поиск' };
-const tabNames = Object.keys(tabs);
+const tabs = { inspector: 'Инспектор', questions: 'Вопросы', map: 'Карта', search: 'Поиск' };
+const plainTabs = ['questions', 'map', 'search'];
+const inspectorTabs = ['inspector', ...plainTabs];
 
 function Questions({ snapshot, urls, active, openSource }) {
   const [entries, setEntries] = useState(null);
@@ -209,6 +211,9 @@ function Search({ snapshot, urls, active, openSource }) {
 }
 
 export function AssistantPanel({ snapshot, urls, open, activeTab, setActiveTab, close, openSource, panel, resize, narrow }) {
+  const place = useSyncExternalStore(subscribePlace, getPlace);
+  const tabNames = place === 'right' ? inspectorTabs : plainTabs;
+  useEffect(() => { if (place !== 'right' && activeTab === 'inspector') setActiveTab('questions'); }, [place, activeTab]);
   return <aside id="question-panel" ref={panel} className="question-panel" aria-label="Вопросы, карта и поиск" hidden={!open}
     onKeyDown={(event) => { if (event.key === 'Escape') close(); }}>
     <div ref={resize} className="panel-resize" role="separator" aria-label="Ширина правой панели" aria-orientation="vertical"
@@ -222,6 +227,12 @@ export function AssistantPanel({ snapshot, urls, open, activeTab, setActiveTab, 
       </div>
       <button className="command question-dismiss" type="button" onClick={close}>Закрыть</button>
     </header>
+    <div id="inspector-content" className="question-tab-panel inspector-tab-panel" role="tabpanel" aria-labelledby="inspector-tab"
+      hidden={!(open && activeTab === 'inspector' && place === 'right')}>
+      <div id="inspector-slot" className="inspector-slot" role="region" aria-label="Описание выбранного файла" tabIndex={-1}>
+        <p className="inspector-empty">Выберите файл или стрелку на графе импортов. Описание появится здесь.</p>
+      </div>
+    </div>
     <Questions {...{ snapshot, urls, openSource }} active={open && activeTab === 'questions'} />
     <ProjectMap {...{ snapshot, urls, openSource }} active={open && activeTab === 'map'} />
     <Search {...{ snapshot, urls, openSource }} active={open && activeTab === 'search'} />

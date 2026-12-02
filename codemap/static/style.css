@@ -1353,3 +1353,24 @@ input:not([type='checkbox']):not([type='radio']):focus-visible, select:focus-vis
 .history-row .snapshot-open { flex: 1 1 auto; min-width: 0; }
 .history-when { color: var(--muted); font-size: .75rem; white-space: nowrap; }
 .history-state { color: var(--muted); font-size: .75rem; }
+
+/* ===== Inspector in the right panel ===== */
+.graph-inspector { display: inline-flex; align-items: center; gap: .375rem; border: 1px solid var(--control-line); }
+.graph-inspector .inspector-icon { inline-size: 1.125rem; block-size: 1.125rem; }
+.inspector-tab-panel { min-height: 0; overflow: auto; }
+.inspector-tab-panel[hidden] { display: none; }
+.inspector-slot { display: grid; align-content: start; min-height: 0; }
+.inspector-empty { margin: 0; padding: 1rem var(--edge); color: var(--muted); font-size: .875rem; }
+.inspector-slot > .graph-dock:not([hidden]) ~ .inspector-empty { display: none; }
+.inspector-slot .graph-dock,
+.inspector-slot .graph-dock.is-expanded {
+  position: static; inset: auto; grid-area: auto; z-index: auto; block-size: auto; max-block-size: none;
+  border: 0; box-shadow: none; background: transparent;
+}
+.inspector-slot .graph-dock-resize { display: none; }
+.inspector-slot .graph-details, .inspector-slot .graph-dock.is-expanded .graph-details {
+  grid-template-columns: minmax(0, 1fr); grid-template-rows: none; overflow: visible; padding: .75rem var(--edge) 1.25rem; background: transparent;
+}
+.inspector-slot .graph-dock.is-expanded .edge-view { grid-template-rows: none; }
+.inspector-slot .graph-details-head { position: sticky; inset-block-start: 0; z-index: 1; padding-block: .25rem; background: var(--surface); }
+.inspector-slot .graph-dock:has(> .graph-dock-resize[data-collapsed]) .graph-details { display: grid; }

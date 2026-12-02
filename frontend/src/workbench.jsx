@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { followLink, requestJson, tabArrow, withQuery } from './api.js';
-import { Fragments, Icon } from './icons.jsx';
+import { Fragments, Icon, InspectorIcon } from './icons.jsx';
 import { isMarkdown, markdownAnchor, MarkdownPreview } from './markdown.jsx';
 import { mountSplitter } from '../../codemap/static/splitter.mjs';
 import { ExecutionFlow } from './flow.jsx';
+import { getPlace, subscribePlace, togglePlace } from '../../codemap/static/inspector-place.mjs';
 
 function FileTree({ directory, snapshot, index, selected, openFile, depth = 0, prefix = '' }) {
   return <ul className="tree" style={{ '--depth': depth }} role="list">
@@ -95,6 +96,7 @@ function ImportGraph({ active, snapshot, urls, openFile }) {
   const [pending, setPending] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [helpOpen, setHelpOpen] = useState(false);
+  const place = useSyncExternalStore(subscribePlace, getPlace);
   const graph = useRef(null);
   const help = useRef(null);
   const navigation = useRef(openFile);
@@ -150,6 +152,11 @@ function ImportGraph({ active, snapshot, urls, openFile }) {
         <button className="command graph-zoom-in" type="button" aria-label="Увеличить"><Icon name="plus" /></button>
         <button className="command graph-fit" type="button">Уместить</button>
       </div>
+      <button className="command graph-inspector" type="button" onClick={togglePlace}
+        title={place === 'right' ? 'Инспектор сейчас в правой панели. Нажмите, чтобы вернуть его вниз' : 'Инспектор сейчас под графом. Нажмите, чтобы перенести его в правую панель'}
+        aria-label={`Инспектор: ${place === 'right' ? 'в правой панели' : 'снизу'}. ${place === 'right' ? 'Вернуть вниз' : 'Перенести в правую панель'}`}>
+        <span>Инспектор</span><InspectorIcon place={place} />
+      </button>
       <div className="graph-help" ref={help} onKeyDown={(event) => {
         if (event.key === 'Escape' && helpOpen) { event.stopPropagation(); setHelpOpen(false); event.currentTarget.querySelector('button').focus(); }
       }}>
