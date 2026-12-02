@@ -109,3 +109,28 @@ test('the number badge is an image that carries the number', () => {
   assert.ok(uri.startsWith('data:image/svg+xml'));
   assert.ok(decodeURIComponent(uri).includes('>7</text>'));
 });
+
+test('blocks standing one under the other are joined by a straight line, not by a small step', () => {
+  const boxes = new Map([
+    ['top', { x: 0, y: 0, w: 180, h: 56 }], ['low', { x: 20, y: 108, w: 180, h: 56 }], ['low2', { x: -30, y: 216, w: 180, h: 56 }],
+  ]);
+  const routes = routeEdges(boxes, [edge('top', 'low'), edge('top', 'low2')]);
+  const first = routes.find((route) => route.index === 0);
+  assert.deepEqual(first.bends, []);
+  assert.equal(first.start.x, first.end.x);
+});
+
+test('no arrow of the sample project has a step shorter than a block width', () => {
+  const layers = dependencyLayers(paths, edges);
+  const boxes = new Map();
+  layers.forEach((layer, row) => layer.forEach((path, column) => {
+    boxes.set(path, { x: (column - (layer.length - 1) / 2) * 236, y: row * 108, w: 180, h: 56 });
+  }));
+  for (const { index, start, end, bends } of routeEdges(boxes, edges)) {
+    const line = [start, ...bends, end];
+    for (let i = 1; i < line.length; i += 1) {
+      const sideways = Math.abs(line[i].x - line[i - 1].x);
+      assert.ok(sideways === 0 || sideways > 40, `arrow ${index} has a small step of ${sideways}px`);
+    }
+  }
+});

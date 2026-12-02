@@ -36,9 +36,6 @@ function graphStyle(canvas) {
       selector: 'edge.is-related',
       style: {
         width: 2.5, 'line-color': token('--accent'), 'z-index': 1,
-        label: 'data(label)', 'font-size': 10, 'font-family': token('--mono').split(',')[0].replaceAll("'", ''), color: token('--selected-ink'),
-        'text-background-color': token('--surface', '#fff'), 'text-background-opacity': .92, 'text-background-padding': 2,
-        'text-background-shape': 'roundrectangle', 'text-wrap': 'ellipsis', 'text-max-width': 150, 'min-zoomed-font-size': 7,
       },
     },
     {
@@ -67,12 +64,11 @@ function graphStyle(canvas) {
     {
       selector: 'edge.scheme',
       style: {
-        'curve-style': 'segments', 'segment-weights': 'data(segW)', 'segment-distances': 'data(segD)', 'edge-distances': 'node-position',
-        'source-endpoint': 'data(srcEp)', 'target-endpoint': 'data(tgtEp)',
+        'curve-style': 'round-segments', 'segment-weights': 'data(segW)', 'segment-distances': 'data(segD)', 'edge-distances': 'node-position',
+        'source-endpoint': 'data(srcEp)', 'target-endpoint': 'data(tgtEp)', 'segment-radii': 14, 'radius-type': 'arc-radius',
       },
     },
     { selector: 'edge.scheme.straight', style: { 'curve-style': 'straight' } },
-    { selector: 'edge.scheme.is-related', style: { label: 'data(hint)', 'text-wrap': 'none' } },
     {
       selector: 'node.scheme.has-badge',
       style: {
@@ -100,12 +96,6 @@ function element(tag, className, text) {
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
-}
-
-function edgeLabel(names) {
-  if (!names.length) return '';
-  const shown = names.slice(0, 2).join(', ');
-  return names.length > 2 ? `${shown} +${names.length - 2}` : shown;
 }
 
 const shorten = (text, limit) => (text.length > limit ? `${text.slice(0, limit - 1).trimEnd()}…` : text);
@@ -511,7 +501,7 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
           position: layerPositions?.get(path) ?? { x: (index % columns) * 210, y: Math.floor(index / columns) * 180 },
         };
       }),
-      edges: edges.map(({ source, target, names }, index) => ({ data: { id: `import-${index}`, source, target, index, label: edgeLabel(names), hint: '' } })),
+      edges: edges.map(({ source, target }, index) => ({ data: { id: `import-${index}`, source, target, index } })),
     },
     layout: { name: 'preset', fit: false },
     minZoom: .005,
@@ -622,7 +612,7 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     let bestDistance = 8;
     graph.edges().forEach((candidate) => {
       if (candidate.hasClass('is-filtered') || candidate.source().hasClass('is-filtered') || candidate.target().hasClass('is-filtered')) return;
-      const bends = candidate.hasClass('scheme') ? (candidate.renderedSegmentPoints?.() ?? []) : [];
+      const bends = candidate.hasClass('scheme') && !candidate.hasClass('straight') ? (candidate.renderedSegmentPoints() ?? []) : [];
       const distance = distanceToPolyline(position, [candidate.renderedSourceEndpoint(), ...bends, candidate.renderedTargetEndpoint()]);
       if (distance < bestDistance) { best = candidate; bestDistance = distance; }
     });
@@ -647,7 +637,6 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
       graph.elements().removeClass('is-focused is-related is-muted is-filtered is-picked');
       if (path) {
         graph.elements().not(neighborhood).not('.folder').addClass('is-muted');
-        neighborhood.edges().forEach((edge) => edge.data('hint', edge.target().id() === path ? 'его подключают' : 'использует'));
         neighborhood.edges().addClass('is-related');
         node.addClass('is-focused');
       }
@@ -700,7 +689,7 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
         const { weights, distances } = bendsAsSegments(route, SEGMENT_SIDE);
         const edge = graph.getElementById(`import-${route.index}`);
         edge.data({
-          segW: weights.join(' '), segD: distances.join(' '),
+          segW: weights.join(' ') || '0.5', segD: distances.join(' ') || '0', // a straight arrow still needs valid numbers
           srcEp: `${route.start.x - route.from.x}px ${route.start.y - route.from.y}px`,
           tgtEp: `${route.end.x - route.to.x}px ${route.end.y - route.to.y}px`,
         });

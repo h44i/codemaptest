@@ -123,13 +123,13 @@ export function routeEdges(boxes, edges) {
     if (Math.abs(to.y - from.y) < 8) { item.shape = 'level'; item.startSide = dx > 0 ? 'right' : 'left'; item.endSide = dx > 0 ? 'left' : 'right'; continue; }
     if (Math.abs(dx) < 4 && !blocked({ x: from.x, y: nearS }, { x: to.x, y: nearT }, ...exclude)) { item.shape = 'straight'; item.startSide = down > 0 ? 'bottom' : 'top'; item.endSide = down > 0 ? 'top' : 'bottom'; continue; }
     const sideOfTarget = dx > 0 ? 'left' : 'right';
-    if (Math.abs(dx) > to.w / 2 + 16
+    if (Math.abs(dx) > to.w / 2 + 40
       && !blocked({ x: from.x, y: nearS }, { x: from.x, y: to.y }, ...exclude)
       && !blocked({ x: from.x, y: to.y }, { x: to.x + (dx > 0 ? -1 : 1) * to.w / 2, y: to.y }, ...exclude)) {
       item.shape = 'into-side'; item.startSide = down > 0 ? 'bottom' : 'top'; item.endSide = sideOfTarget; continue;
     }
     const sideOfSource = dx > 0 ? 'right' : 'left';
-    if (Math.abs(dx) > from.w / 2 + 16
+    if (Math.abs(dx) > from.w / 2 + 40
       && !blocked({ x: from.x + (dx > 0 ? 1 : -1) * from.w / 2, y: from.y }, { x: to.x, y: from.y }, ...exclude)
       && !blocked({ x: to.x, y: from.y }, { x: to.x, y: nearT }, ...exclude)) {
       item.shape = 'out-of-side'; item.startSide = sideOfSource; item.endSide = down > 0 ? 'top' : 'bottom'; continue;
@@ -180,7 +180,18 @@ export function routeEdges(boxes, edges) {
     const start = touch(from, item.startSide, item.startOffset ?? 0);
     const end = touch(to, item.endSide, item.endOffset ?? 0);
     let bends = [];
-    if (item.shape === 'into-side') bends = [{ x: start.x, y: end.y }];
+    // Two blocks that stand (almost) one under the other are joined by one straight vertical line, without a small step.
+    let aligned = false;
+    if (item.shape === 'z' || item.shape === 'straight') {
+      const low = Math.max(from.x - from.w / 2 + 14, to.x - to.w / 2 + 14);
+      const high = Math.min(from.x + from.w / 2 - 14, to.x + to.w / 2 - 14);
+      if (low <= high) {
+        const x = Math.min(high, Math.max(low, start.x));
+        if (!blocked({ x, y: start.y }, { x, y: end.y }, edge.source, edge.target)) { start.x = x; end.x = x; aligned = true; }
+      }
+    }
+    if (aligned) bends = [];
+    else if (item.shape === 'into-side') bends = [{ x: start.x, y: end.y }];
     else if (item.shape === 'out-of-side') bends = [{ x: end.x, y: start.y }];
     else if (item.shape === 'z' || (item.shape === 'straight' && Math.abs(start.x - end.x) > 1)) {
       const exclude = [edge.source, edge.target];
