@@ -5,14 +5,20 @@ import { Header } from './catalog.jsx';
 import { AssistantPanel } from './panel.jsx';
 import { Workbench } from './workbench.jsx';
 import { loadHistory, rememberRepository } from './history.js';
+import { ASK_EVENT } from './ask.js';
 import { REVEAL_EVENT } from '../../codemap/static/inspector-place.mjs';
 import { mountSplitter } from '../../codemap/static/splitter.mjs';
 
 const narrowViewport = matchMedia('(max-width: 60rem)');
 
+const VIEWS = ['overview', 'graph', 'flow'];
+
+// A page without a chosen file opens on the overview; a link to a file opens the code.
 function currentCenter() {
-  const mode = new URLSearchParams(location.search).get('view');
-  return mode === 'graph' || mode === 'flow' ? mode : 'code';
+  const query = new URLSearchParams(location.search);
+  const mode = query.get('view');
+  if (VIEWS.includes(mode)) return mode;
+  return query.get('file') || mode ? 'code' : 'overview';
 }
 
 function App({ initial }) {
@@ -86,6 +92,18 @@ function App({ initial }) {
     return () => window.removeEventListener(REVEAL_EVENT, reveal);
   }, []);
 
+  // A question suggested on the overview opens the assistant with the text in its field.
+  useEffect(() => {
+    function ask() {
+      setActiveTab('questions');
+      setPanelOpen(true);
+      splitter.current?.expand();
+      requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById('code-question')?.focus({ preventScroll: true })));
+    }
+    window.addEventListener(ASK_EVENT, ask);
+    return () => window.removeEventListener(ASK_EVENT, ask);
+  }, []);
+
   useEffect(() => {
     if (snapshot) setRecent(rememberRepository(snapshot.repository));
   }, [snapshot?.repository]);
@@ -131,7 +149,7 @@ function App({ initial }) {
     setError('');
     const range = view.selected?.range;
     history.pushState(null, '', routeFor({
-      view: mode === 'graph' || mode === 'flow' ? mode : mobileView === 'tree' ? 'tree' : null,
+      view: VIEWS.includes(mode) ? mode : mobileView === 'tree' ? 'tree' : null,
       start_line: range?.[0], end_line: range?.[1],
     }));
   }
@@ -192,7 +210,7 @@ function App({ initial }) {
     setView(data);
     setMobileView('tree');
     setActiveTab('questions');
-    setCenter('code');
+    setCenter('overview');
     setError('');
     setPanelOpen(!narrowViewport.matches);
     sourceReturn.current = null;

@@ -1,6 +1,6 @@
 import cytoscape from './vendor/cytoscape.esm.min.mjs';
 import { getPlace, subscribePlace, revealInspector } from './inspector-place.mjs';
-import { dependencyLayers, loadOrder, fileRole, plural, readingOrder, ROLES } from './dependency-layers.mjs';
+import { dependencyLayers, impactOf, layoutNumbers, loadOrder, fileRole, plural, readingOrder, ROLES } from './dependency-layers.mjs';
 import { mountSplitter } from './splitter.mjs';
 import { createEdgeView } from './edge-code.mjs';
 
@@ -310,7 +310,24 @@ function createDetails(nodes, edges, roleOf, insightUrl, edgeCodeUrl, onSelect, 
       }
       sequence.append(chain);
     }
-    panel.append(head, summary, insightCard(path, symbolItems, subtitle), defines, takes, gives, sequence);
+    const reach = impactOf(path, edges);
+    const touchedTests = reach.filter((item) => roleOf(item) === 'test');
+    const touchedFiles = reach.length - touchedTests.length;
+    const impact = card('Если изменить этот файл', undefined, reach.length
+      ? `Может затронуть ${files(touchedFiles)}${touchedTests.length ? ` и ${touchedTests.length} ${plural(touchedTests.length, 'тест', 'теста', 'тестов')}` : ''}: они импортируют его напрямую или через другие файлы.`
+      : 'Ничто в проекте от этого файла не зависит, поэтому изменение никого не заденет.');
+    impact.classList.add('graph-impact');
+    if (reach.length) {
+      const chain = element('ul', 'graph-chain graph-impact-list');
+      for (const item of reach.slice(0, 12)) {
+        const entry = element('li');
+        entry.append(fileButton(item));
+        chain.append(entry);
+      }
+      if (reach.length > 12) chain.append(element('li', 'graph-line', `и ещё ${reach.length - 12}`));
+      impact.append(chain);
+    }
+    panel.append(head, summary, impact, insightCard(path, symbolItems, subtitle), defines, takes, gives, sequence);
     panel.scrollTop = 0;
   }
 
@@ -334,7 +351,8 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
   const controls = view.querySelector('.graph-controls');
   const picker = controls.elements.file;
   const query = controls.elements['graph-query'];
-  const layout = controls.elements.layout;
+  const layoutButtons = [...controls.querySelectorAll('[data-layout]')];
+  let layoutMode = 'layers';
   const open = controls.querySelector('button[type="submit"]');
   const fitButton = view.querySelector('.graph-fit');
   const zoomIn = view.querySelector('.graph-zoom-in');
@@ -407,7 +425,7 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
   const key = createKey(usedRoles);
   view.querySelector('.graph-key-slot')?.replaceChildren(key);
   const order = readingOrder(paths, edges);
-  const numbers = new Map(order.map((path, index) => [path, index + 1]));
+  const numbers = layoutNumbers(order, dependencyLayers(paths, edges));
   const orderButton = view.querySelector('.graph-order');
   let showNumbers = Boolean(orderButton) && order.length > 1;
   if (orderButton) {
@@ -456,7 +474,6 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
   let matches;
   let layered = layersFirst;
   if (layersFirst) {
-    layout.value = 'layers';
     graph.nodes().ungrabify();
   }
   const relabel = () => graph.batch(() => graph.nodes().forEach((node) => node.data('label', nodeLabel(node.id()))));
@@ -567,7 +584,7 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
   }
 
   function changeLayout() {
-    const useLayers = layout.value === 'layers';
+    const useLayers = layoutMode === 'layers';
     if (layered === useLayers) return;
     layered = useLayers;
     const graphNodes = graph.nodes();
@@ -608,7 +625,13 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     if (!picker.disabled) picker.focus();
   }, { signal });
   picker.addEventListener('change', () => selectPath(picker.value), { signal });
-  layout.addEventListener('change', changeLayout, { signal });
+  for (const button of layoutButtons) {
+    button.addEventListener('click', () => {
+      layoutMode = button.dataset.layout;
+      for (const other of layoutButtons) other.setAttribute('aria-pressed', String(other === button));
+      changeLayout();
+    }, { signal });
+  }
   controls.addEventListener('submit', (event) => {
     event.preventDefault();
     if (selectedPath) openFile(graph.getElementById(selectedPath).data('url'));

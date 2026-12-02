@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { requestJson, streamAnswer, tabArrow, withQuery } from './api.js';
+import { ASK_EVENT } from './ask.js';
 import { getPlace, subscribePlace } from '../../codemap/static/inspector-place.mjs';
 import { GuideResults, HistoryEntries, MapEntries, SearchResults } from './discovery.jsx';
 
@@ -37,6 +38,11 @@ function Questions({ snapshot, urls, active, openSource }) {
     finally { if (!controller.signal.aborted) setLoading(false); }
   }
 
+  useEffect(() => {
+    const fill = (event) => setQuestion(String(event.detail ?? '').slice(0, 500));
+    window.addEventListener(ASK_EVENT, fill);
+    return () => window.removeEventListener(ASK_EVENT, fill);
+  }, []);
   useEffect(() => {
     loadHistory();
     return () => request.current?.abort();

@@ -4,20 +4,27 @@ import { Fragments, Icon, InspectorIcon } from './icons.jsx';
 import { isMarkdown, markdownAnchor, MarkdownPreview } from './markdown.jsx';
 import { mountSplitter } from '../../codemap/static/splitter.mjs';
 import { ExecutionFlow } from './flow.jsx';
+import { Overview } from './overview.jsx';
+import { roleMap } from './repo-map.js';
 import { getPlace, subscribePlace, togglePlace } from '../../codemap/static/inspector-place.mjs';
+import { ROLES } from '../../codemap/static/dependency-layers.mjs';
 
-function FileTree({ directory, snapshot, index, selected, openFile, depth = 0, prefix = '' }) {
+function FileTree({ directory, snapshot, index, selected, openFile, roles, depth = 0, prefix = '' }) {
   return <ul className="tree" style={{ '--depth': depth }} role="list">
     {Object.entries(directory.folders).map(([name, child]) => {
       const branch = `${prefix}${name}/`;
       return <li key={branch}><Folder name={name} active={selected?.startsWith(branch)} expanded={depth === 0 && name === 'src'}>
-        <FileTree directory={child} {...{ snapshot, index, selected, openFile }} depth={depth + 1} prefix={branch} />
+        <FileTree directory={child} {...{ snapshot, index, selected, openFile, roles }} depth={depth + 1} prefix={branch} />
       </Folder></li>;
     })}
     {directory.files.map(([name, path]) => <li key={path}>
       <a className="tree-row tree-link" href={withQuery(index, { ...snapshot, file: path }).href} title={path}
         aria-current={selected === path ? 'page' : undefined} onClick={(event) => followLink(event, openFile)}>
-        <Icon name="file" className="entry-icon" /><span className="row-name">{name}</span>
+        {roles.get(path)
+          ? <i className={`entry-icon role-dot role-${roles.get(path)}`} aria-hidden="true" />
+          : <Icon name="file" className="entry-icon" />}
+        <span className="row-name">{name}</span>
+        {roles.get(path) && <span className="sr-only">, {ROLES[roles.get(path)].title}</span>}
       </a>
     </li>)}
   </ul>;
@@ -90,34 +97,20 @@ function FileView({ active, selected, paths, snapshot, index, openFile, showTree
   </section>;
 }
 
-function ImportGraph({ active, snapshot, urls, openFile }) {
-  const [payload, setPayload] = useState(null);
-  const [error, setError] = useState('');
-  const [pending, setPending] = useState(false);
-  const [attempt, setAttempt] = useState(0);
+function ImportGraph({ active, urls, graph, retryGraph, openFile }) {
+  const [module, setModule] = useState(null);
+  const [moduleError, setModuleError] = useState('');
   const [helpOpen, setHelpOpen] = useState(false);
   const place = useSyncExternalStore(subscribePlace, getPlace);
-  const graph = useRef(null);
+  const view = useRef(null);
   const help = useRef(null);
   const navigation = useRef(openFile);
   navigation.current = openFile;
-  const mounted = useRef(true);
-  const started = useRef(false);
-  const request = useRef(null);
 
-  useEffect(() => () => { mounted.current = false; request.current?.abort(); }, []);
   useEffect(() => {
-    if (!active || started.current) return;
-    started.current = true;
-    const controller = new AbortController();
-    request.current = controller;
-    setPending(true);
-    setError('');
-    Promise.all([requestJson(withQuery(urls.graph, snapshot), { signal: controller.signal }), import(urls.graphModule)])
-      .then(([{ data }, module]) => { if (mounted.current) setPayload({ data, module }); })
-      .catch((error) => { if (!controller.signal.aborted) setError(error.message); })
-      .finally(() => { if (!controller.signal.aborted) setPending(false); });
-  }, [active, attempt]);
+    if (!active || module || moduleError) return;
+    import(urls.graphModule).then(setModule).catch((failure) => setModuleError(failure.message));
+  }, [active, module, moduleError]);
 
   useEffect(() => {
     if (!helpOpen) return;
@@ -126,20 +119,24 @@ function ImportGraph({ active, snapshot, urls, openFile }) {
     return () => document.removeEventListener('pointerdown', outside);
   }, [helpOpen]);
 
+  const data = graph.data;
   useEffect(() => {
-    if (!payload?.data.nodes.length) return;
-    return payload.module.renderImportGraph(graph.current, payload.data, (url) => navigation.current(url));
-  }, [payload]);
+    if (!module || !data?.nodes.length) return;
+    return module.renderImportGraph(view.current, data, (url) => navigation.current(url));
+  }, [module, data]);
 
-  return <div ref={graph} id="graph-content" className="graph-view center-graph" role="tabpanel"
+  const error = graph.error || moduleError;
+  const pending = graph.pending || (active && !module && !moduleError);
+  return <div ref={view} id="graph-content" className="graph-view center-graph" role="tabpanel"
     aria-labelledby="graph-mode-tab" hidden={!active} tabIndex={0}>
-    <form className="graph-controls" hidden={!payload?.data.nodes.length}>
+    <form className="graph-controls" hidden={!data?.nodes.length}>
       <label className="sr-only" htmlFor="graph-query">Найти модуль</label>
-      <input id="graph-query" name="graph-query" type="search" placeholder="Найти файл…" autoComplete="off" />
-      <label className="sr-only" htmlFor="graph-layout">Раскладка</label>
-      <select id="graph-layout" name="layout" defaultValue="layers" title="Как расположить файлы">
-        <option value="layers">По слоям</option><option value="cose">Свободная</option></select>
-      <button className="command graph-order" type="button" aria-pressed="true" title="Номера показывают, в каком порядке удобно читать файлы">Порядок чтения</button>
+      <input id="graph-query" name="graph-query" type="search" placeholder="Поиск…" autoComplete="off" />
+      <div className="graph-layout" role="group" aria-label="Как расположить файлы">
+        <button className="command" type="button" data-layout="layers" aria-pressed="true">По слоям</button>
+        <button className="command" type="button" data-layout="cose" aria-pressed="false">Свободно</button>
+      </div>
+      <button className="command graph-order" type="button" aria-pressed="true" title="Номера показывают, в каком порядке удобно читать файлы: сверху вниз">Номера</button>
       <details className="graph-more">
         <summary className="command">Список файлов</summary>
         <div className="graph-more-panel">
@@ -160,30 +157,41 @@ function ImportGraph({ active, snapshot, urls, openFile }) {
       <div className="graph-help" ref={help} onKeyDown={(event) => {
         if (event.key === 'Escape' && helpOpen) { event.stopPropagation(); setHelpOpen(false); event.currentTarget.querySelector('button').focus(); }
       }}>
-        <button className="command graph-help-button" type="button" aria-expanded={helpOpen} aria-controls="graph-help-panel"
+        <button className="command graph-help-button" type="button" aria-expanded={helpOpen} aria-controls="graph-help-panel" title="Справка" aria-label="Справка"
           onClick={() => setHelpOpen(!helpOpen)}><Icon name="help" /><span>Справка</span></button>
         <div id="graph-help-panel" className="graph-help-panel" hidden={!helpOpen}>
-          <p>{payload?.data.edges.length ? 'Стрелки ведут к импортируемым файлам. Размер узла показывает его связанность по PageRank.' : 'В снимке нет внутренних импортов.'}</p>
+          <p>{data?.edges.length ? 'Стрелки ведут к импортируемым файлам. Размер узла показывает его связанность по PageRank.' : 'В снимке нет внутренних импортов.'}</p>
           <p>Нажмите на файл, чтобы увидеть, с чем он связан. Нажмите на стрелку — покажем код, которым два файла соединены.</p>
           <div className="graph-key-slot" />
         </div>
       </div>
     </form>
     <div className="graph-feedback">
-      <p className="loading graph-status" role="status">{pending ? 'Загружаем граф…' : payload && !payload.data.nodes.length ? 'В снимке нет Python-файлов.' : ''}</p>
+      <p className="loading graph-status" role="status">{pending ? 'Загружаем граф…' : data && !data.nodes.length ? 'В снимке нет Python-файлов.' : ''}</p>
       {error && <><p className="error graph-error" role="alert">{error}</p>
-        <button className="command graph-retry" type="button" onClick={() => { started.current = false; setAttempt(attempt + 1); }}>Повторить</button></>}
+        <button className="command graph-retry" type="button" onClick={() => { setModuleError(''); retryGraph(); }}>Повторить</button></>}
       <p className="sr-only graph-selection-status" role="status" />
     </div>
     <div className="graph-frame" aria-hidden="true"><div className="graph-canvas" /></div>
   </div>;
 }
 
-const centerModes = ['code', 'graph', 'flow'];
-const centerLabels = { code: 'Код', graph: 'Граф импортов', flow: 'Ход выполнения' };
+export const centerModes = ['overview', 'code', 'graph', 'flow'];
+const centerLabels = { overview: 'Обзор', code: 'Код', graph: 'Граф', flow: 'Ход выполнения' };
 
 export function Workbench({ view, snapshot, center, selectCenter, openFile, showTree, source, error }) {
   const tree = useRef(null);
+  const [graph, setGraph] = useState({ data: null, error: '', pending: true });
+  const [attempt, setAttempt] = useState(0);
+  const roles = useMemo(() => roleMap(graph.data), [graph.data]);
+  useEffect(() => {
+    const controller = new AbortController();
+    setGraph((current) => ({ ...current, error: '', pending: true }));
+    requestJson(withQuery(view.urls.graph, snapshot), { signal: controller.signal })
+      .then(({ data }) => setGraph({ data, error: '', pending: false }))
+      .catch((failure) => { if (!controller.signal.aborted) setGraph({ data: null, error: failure.message, pending: false }); });
+    return () => controller.abort();
+  }, [attempt]);
   useLayoutEffect(() => {
     const selected = tree.current?.querySelector('.tree-link[aria-current="page"]');
     if (selected?.getClientRects().length) selected.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -224,7 +232,7 @@ export function Workbench({ view, snapshot, center, selectCenter, openFile, show
       <div ref={handle} className="tree-resize" />
       <div className="pane-heading tree-heading"><h2 id="files-title">Файлы</h2><span className="file-count" title="Всего файлов">{view.snapshot.paths.length}</span></div>
       <div className="tree-scroll"><FileTree directory={view.tree} snapshot={snapshot} index={view.urls.index}
-        selected={view.selected?.path} openFile={openFile} /></div>
+        selected={view.selected?.path} openFile={openFile} roles={roles} /></div>
     </nav>
     <div className="center-view">
       <header className="pane-heading center-view-bar">
@@ -236,12 +244,14 @@ export function Workbench({ view, snapshot, center, selectCenter, openFile, show
         </div>
         {error && <p className="error" role="alert">{error}</p>}
       </header>
+      <Overview active={center === 'overview'} {...{ snapshot, urls: view.urls, graph: graph.data, roles, selectCenter, openFile }}
+        paths={view.snapshot.paths} />
       <div id="code-content" role="tabpanel" aria-labelledby="code-mode-tab" className="center-code" hidden={center !== 'code'}>
         <FileView active={center === 'code'} selected={view.selected} paths={view.snapshot.paths} index={view.urls.index}
           {...{ snapshot, openFile, showTree, source }} />
       </div>
-      <ImportGraph active={center === 'graph'} {...{ snapshot, urls: view.urls, openFile }} />
-      <ExecutionFlow active={center === 'flow'} {...{ snapshot, urls: view.urls, openFile }} />
+      <ImportGraph active={center === 'graph'} urls={view.urls} {...{ graph, openFile }} retryGraph={() => setAttempt(attempt + 1)} />
+      <ExecutionFlow active={center === 'flow'} {...{ snapshot, urls: view.urls, openFile, roles }} />
     </div>
   </div>;
 }
