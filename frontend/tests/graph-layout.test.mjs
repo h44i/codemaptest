@@ -146,3 +146,21 @@ test('a view keeps its own copy of the positions, so moving a block cannot chang
   handedOver.y = -5;
   assert.deepEqual(layers.get('b.py'), { x: 236, y: 108 });
 });
+
+test('arrows can be routed for any arrangement the person drags the blocks into', () => {
+  let seed = 12345;
+  const random = () => (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296;
+  for (let round = 0; round < 300; round += 1) {
+    // Blocks may overlap, stand in a column, be placed above the file that imports them or on the very same spot.
+    const boxes = new Map(paths.map((path) => {
+      const spot = round % 7 === 0 ? { x: 0, y: 0 } : { x: Math.round(random() * 900 - 450), y: Math.round(random() * 700 - 350) };
+      return [path, { ...spot, w: 168, h: 52 }];
+    }));
+    const routes = routeEdges(boxes, edges);
+    assert.equal(routes.length, edges.length);
+    for (const route of routes) {
+      const { weights, distances } = bendsAsSegments(route);
+      for (const number of [route.start.x, route.start.y, route.end.x, route.end.y, ...weights, ...distances]) assert.ok(Number.isFinite(number), `round ${round}`);
+    }
+  }
+});

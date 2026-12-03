@@ -3,7 +3,7 @@ import { getPlace, subscribePlace, revealInspector } from './inspector-place.mjs
 import { dependencyLayers, impactOf, layoutNumbers, loadOrder, fileRole, plural, readingOrder, ROLES } from './dependency-layers.mjs';
 import { mountSplitter } from './splitter.mjs';
 import { createEdgeView } from './edge-code.mjs';
-import { badgeImage, clonePositions, positionOf, bendsAsSegments, distanceToPolyline, folderLabel, groupedPositions, routeEdges } from './graph-layout.mjs';
+import { badgeImage, positionOf, bendsAsSegments, distanceToPolyline, folderLabel, groupedPositions, routeEdges } from './graph-layout.mjs';
 
 function graphStyle(canvas) {
   const colors = getComputedStyle(canvas);
@@ -403,6 +403,7 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
   const fitButton = view.querySelector('.graph-fit');
   const zoomIn = view.querySelector('.graph-zoom-in');
   const zoomOut = view.querySelector('.graph-zoom-out');
+  const resetButton = view.querySelector('.graph-reset');
   const status = view.querySelector('.graph-selection-status');
   const listeners = new AbortController();
   const { signal } = listeners;
@@ -518,7 +519,6 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
   matchMedia('(prefers-contrast: more)').addEventListener('change', recolor, { signal });
   let matches;
   const fileNodes = () => graph.nodes().not('.folder');
-  fileNodes().ungrabify();
   // Labels and number badges depend on the view, the numbers switch and the theme.
   const decorate = () => {
     const tokens = getComputedStyle(canvas);
@@ -532,9 +532,20 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     }));
   };
   const relabel = decorate;
-  // "По слоям" and "Схема" share one fixed arrangement that nothing can move; "Свободно" has its own, remembered between visits.
-  let freePositions;
-  const rememberFree = () => { freePositions = new Map(fileNodes().map((node) => [node.id(), { ...node.position() }])); };
+  // Each view has its own arrangement: where the blocks start (never touched) and what the person has made of it (remembered).
+  const freeLayout = (() => { let layout; return () => (layout ??= freeArrangement()); })();
+  const homeOf = (mode) => (mode === 'free' ? freeLayout().positions : layerPositions);
+  const remembered = { layers: null, scheme: null, free: null };
+  const rememberHere = () => { remembered[activeMode] = new Map(fileNodes().map((node) => [node.id(), { ...node.position() }])); };
+  const isMoved = () => {
+    const home = homeOf(activeMode);
+    return fileNodes().some((node) => {
+      const at = node.position();
+      const start = home.get(node.id());
+      return Math.abs(at.x - start.x) > .5 || Math.abs(at.y - start.y) > .5;
+    });
+  };
+  const syncReset = () => { if (resetButton) resetButton.disabled = !isMoved(); };
 
   const visible = () => canvas.clientWidth > 0 && canvas.clientHeight > 0;
   function fit() {
@@ -680,11 +691,8 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     graph.remove(folders);
   }
 
-  // Right-angle arrows of "Схема": the routes depend only on where blocks stand, so they are found once.
-  let schemeRouted = false;
+  // Right-angle arrows of "Схема": found again from where the blocks stand now, whenever one of them is moved.
   function routeScheme() {
-    if (schemeRouted) return;
-    schemeRouted = true;
     const boxes = new Map(fileNodes().map((node) => [node.id(), { x: node.position('x'), y: node.position('y'), w: node.data('width'), h: node.data('height') }]));
     graph.batch(() => {
       for (const route of routeEdges(boxes, edges)) {
@@ -700,34 +708,54 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     });
   }
 
+  function showMode(mode) {
+    graph.batch(() => {
+      const saved = remembered[mode] ?? homeOf(mode);
+      fileNodes().positions((node) => positionOf(saved, node.id()));
+      if (mode === 'free') addFolders(freeLayout().groups);
+      if (mode === 'scheme') routeScheme();
+      graph.elements().toggleClass('scheme', mode === 'scheme');
+    });
+  }
+
   function changeLayout() {
     if (activeMode === layoutMode) return;
     const anchor = cameraAnchor();
-    if (activeMode === 'free') {
-      rememberFree();
-      graph.batch(removeFolders);
-    }
+    rememberHere();
+    if (activeMode === 'free') graph.batch(removeFolders);
     activeMode = layoutMode;
-    graph.batch(() => {
-      const blocks = fileNodes();
-      if (activeMode === 'free') {
-        const arranged = freeArrangement();
-        freePositions ??= clonePositions(arranged.positions);
-        blocks.grabify().positions((node) => positionOf(freePositions, node.id()));
-        addFolders(arranged.groups);
-      } else {
-        // The fixed arrangement is only read, never handed over: what a block does in "Свободно" cannot reach it.
-        layerPositions ??= layeredPositions();
-        blocks.ungrabify().positions((node) => positionOf(layerPositions, node.id()));
-      }
-      if (activeMode === 'scheme') routeScheme();
-      graph.elements().toggleClass('scheme', activeMode === 'scheme');
-    });
+    showMode(activeMode);
     syncFolders();
     decorate();
+    syncReset();
     graph.forceRender();
     keepCamera(anchor);
   }
+
+  // Puts the blocks of the view that is open back where they started; the other views keep what the person made of them.
+  function resetLayout() {
+    remembered[activeMode] = null;
+    graph.batch(() => {
+      fileNodes().positions((node) => positionOf(homeOf(activeMode), node.id()));
+      if (activeMode === 'scheme') routeScheme();
+    });
+    syncReset();
+    fit();
+  }
+
+  // In "Схема" the arrows follow a block while it is dragged; a very large graph is routed only when the block is let go.
+  let reroute = 0;
+  const LIVE_ROUTING_LIMIT = 150;
+  graph.on('drag', 'node', () => {
+    if (activeMode !== 'scheme' || fileNodes().length > LIVE_ROUTING_LIMIT || reroute) return;
+    reroute = requestAnimationFrame(() => { reroute = 0; routeScheme(); });
+  });
+  graph.on('dragfree', 'node', () => {
+    if (reroute) { cancelAnimationFrame(reroute); reroute = 0; }
+    if (activeMode === 'scheme') routeScheme();
+    rememberHere();
+    syncReset();
+  });
 
   function zoom(factor) {
     const level = Math.min(graph.maxZoom(), Math.max(graph.minZoom(), graph.zoom() * factor));
@@ -740,7 +768,6 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     if (near) selectEdge(edges[near.data('index')]);
     else selectPath('');
   });
-  graph.on('dragfree', 'node', () => { if (activeMode === 'free') rememberFree(); });
   graph.on('tap', 'node', (event) => selectPath(event.target.id()));
   graph.on('tap', 'edge', (event) => selectEdge(edges[event.target.data('index')]));
   graph.on('mousemove', (event) => {
@@ -783,10 +810,12 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
   signal.addEventListener('abort', stopPlace);
   placeDock();
   fitButton.addEventListener('click', fit, { signal });
+  resetButton?.addEventListener('click', resetLayout, { signal });
   zoomIn.addEventListener('click', () => zoom(1.25), { signal });
   zoomOut.addEventListener('click', () => zoom(.8), { signal });
   updateMatches();
   changeLayout();
+  syncReset();
 
   let fitted = false;
   const observer = new ResizeObserver(([entry]) => {

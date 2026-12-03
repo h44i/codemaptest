@@ -133,9 +133,9 @@ function ImportGraph({ active, urls, graph, retryGraph, openFile }) {
       <label className="sr-only" htmlFor="graph-query">Найти модуль</label>
       <input id="graph-query" name="graph-query" type="search" placeholder="Поиск…" autoComplete="off" />
       <div className="graph-layout" role="group" aria-label="Как показать файлы">
-        <button className="command" type="button" data-layout="layers" aria-pressed="true" title="Слои: сверху файлы, которые подключают другие, внизу — на что все опираются">По слоям</button>
-        <button className="command" type="button" data-layout="scheme" aria-pressed="false" title="Те же слои, но линии с прямыми углами, номера на углах блоков и подписи у связей выбранного файла">Схема</button>
-        <button className="command" type="button" data-layout="free" aria-pressed="false" title="Файлы разложены по папкам ровными рядами; блоки можно двигать">Свободно</button>
+        <button className="command" type="button" data-layout="layers" aria-pressed="true" title="Слои: сверху файлы, которые подключают другие, внизу — на что все опираются. Блоки можно двигать, расположение запоминается">По слоям</button>
+        <button className="command" type="button" data-layout="scheme" aria-pressed="false" title="Те же слои, но линии с прямыми углами и номера на углах блоков. Блоки можно двигать, линии перестроятся">Схема</button>
+        <button className="command" type="button" data-layout="free" aria-pressed="false" title="Файлы разложены по папкам ровными рядами. Блоки можно двигать, расположение запоминается">Свободно</button>
       </div>
       <button className="command graph-order" type="button" aria-pressed="true" title="Номера показывают, в каком порядке удобно читать файлы: сверху вниз">Номера</button>
       <details className="graph-more">
@@ -149,6 +149,7 @@ function ImportGraph({ active, urls, graph, retryGraph, openFile }) {
         <button className="command graph-zoom-out" type="button" aria-label="Уменьшить"><Icon name="minus" /></button>
         <button className="command graph-zoom-in" type="button" aria-label="Увеличить"><Icon name="plus" /></button>
         <button className="command graph-fit" type="button">Уместить</button>
+        <button className="command graph-reset" type="button" title="Вернуть блоки в исходное положение (только в этом режиме отображения)" aria-label="Вернуть блоки в исходное положение"><Icon name="reset" /></button>
       </div>
       <button className="command graph-inspector" type="button" onClick={togglePlace}
         title={place === 'right' ? 'Инспектор сейчас в правой панели. Нажмите, чтобы вернуть его вниз' : 'Инспектор сейчас под графом. Нажмите, чтобы перенести его в правую панель'}
@@ -163,6 +164,7 @@ function ImportGraph({ active, urls, graph, retryGraph, openFile }) {
         <div id="graph-help-panel" className="graph-help-panel" hidden={!helpOpen}>
           <p>{data?.edges.length ? 'Стрелки ведут к импортируемым файлам. Размер узла показывает его связанность по PageRank.' : 'В снимке нет внутренних импортов.'}</p>
           <p>Нажмите на файл, чтобы увидеть, с чем он связан. Нажмите на стрелку — покажем код, которым два файла соединены.</p>
+          <p>Блоки можно двигать в любом режиме: у «По слоям», «Схемы» и «Свободно» своё расположение, и каждое запоминается. Кнопка со стрелкой возвращает блоки текущего режима на исходные места.</p>
           <div className="graph-key-slot" />
         </div>
       </div>

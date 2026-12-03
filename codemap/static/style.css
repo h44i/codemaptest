@@ -1423,3 +1423,10 @@ input:not([type='checkbox']):not([type='radio']):focus-visible, select:focus-vis
 .graph-dock.is-expanded .graph-details:not(:has(.edge-view)) { overflow: auto; align-content: start; grid-template-rows: none; }
 .graph-dock.is-expanded .graph-details:not(:has(.edge-view)) > :not(.graph-details-head) { max-inline-size: 64rem; }
 .inspector-slot .node-expand { display: none; }
+
+/* Reset of the block positions is a small icon button next to "Уместить"; the zoom icons are slightly narrower so the toolbar stays in one row */
+.center-graph .graph-controls { gap: 4px; }
+.center-graph .graph-zoom { gap: 4px; }
+.center-graph .graph-zoom .command:not(.graph-fit) { min-inline-size: var(--command-height); padding-inline: .25rem; display: inline-flex; align-items: center; justify-content: center; }
+.graph-reset:disabled { opacity: .45; cursor: default; }
+.graph-reset .icon { inline-size: .9375rem; block-size: .9375rem; }
