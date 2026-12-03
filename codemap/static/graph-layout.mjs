@@ -61,6 +61,13 @@ export function groupedPositions(paths, layers, isTest = () => false, numbers = 
 }
 
 // Round badge with the reading number, drawn in a corner of a block.
+// Every view owns its own copy of the block positions: Cytoscape keeps the objects it is given, so a shared one would be moved by a drag.
+export const clonePositions = (positions) => new Map([...positions].map(([id, { x, y }]) => [id, { x, y }]));
+export const positionOf = (positions, id) => {
+  const { x, y } = positions.get(id);
+  return { x, y };
+};
+
 export function badgeImage(number, fill, ink, size = 22) {
   const text = String(number);
   const font = text.length > 2 ? 9 : text.length > 1 ? 11 : 12;

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { dependencyLayers, layoutNumbers, readingOrder } from '../../codemap/static/dependency-layers.mjs';
-import { badgeImage, bendsAsSegments, distanceToPolyline, folderLabel, groupedPositions, routeEdges } from '../../codemap/static/graph-layout.mjs';
+import { badgeImage, bendsAsSegments, clonePositions, distanceToPolyline, folderLabel, groupedPositions, positionOf, routeEdges } from '../../codemap/static/graph-layout.mjs';
 
 const edge = (source, target, line = 1) => ({ source, target, lines: [line], names: ['x'], uses: [] });
 const paths = [
@@ -133,4 +133,16 @@ test('no arrow of the sample project has a step shorter than a block width', () 
       assert.ok(sideways === 0 || sideways > 40, `arrow ${index} has a small step of ${sideways}px`);
     }
   }
+});
+
+test('a view keeps its own copy of the positions, so moving a block cannot change another view', () => {
+  const layers = new Map([['a.py', { x: 0, y: 0 }], ['b.py', { x: 236, y: 108 }]]);
+  const free = clonePositions(layers);
+  free.get('a.py').x = 900; // what a drag does to the object Cytoscape was given
+  assert.deepEqual(layers.get('a.py'), { x: 0, y: 0 });
+
+  const handedOver = positionOf(layers, 'b.py');
+  handedOver.x = -5;
+  handedOver.y = -5;
+  assert.deepEqual(layers.get('b.py'), { x: 236, y: 108 });
 });

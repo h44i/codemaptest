@@ -3,7 +3,7 @@ import { getPlace, subscribePlace, revealInspector } from './inspector-place.mjs
 import { dependencyLayers, impactOf, layoutNumbers, loadOrder, fileRole, plural, readingOrder, ROLES } from './dependency-layers.mjs';
 import { mountSplitter } from './splitter.mjs';
 import { createEdgeView } from './edge-code.mjs';
-import { badgeImage, bendsAsSegments, distanceToPolyline, folderLabel, groupedPositions, routeEdges } from './graph-layout.mjs';
+import { badgeImage, clonePositions, positionOf, bendsAsSegments, distanceToPolyline, folderLabel, groupedPositions, routeEdges } from './graph-layout.mjs';
 
 function graphStyle(canvas) {
   const colors = getComputedStyle(canvas);
@@ -498,7 +498,7 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
             id: path, url: file_url, label: nodeLabel(path),
             width: 168 + importance * 36, height: 52 + importance * 14,
           },
-          position: layerPositions?.get(path) ?? { x: (index % columns) * 210, y: Math.floor(index / columns) * 180 },
+          position: layerPositions ? positionOf(layerPositions, path) : { x: (index % columns) * 210, y: Math.floor(index / columns) * 180 },
         };
       }),
       edges: edges.map(({ source, target }, index) => ({ data: { id: `import-${index}`, source, target, index } })),
@@ -532,7 +532,9 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     }));
   };
   const relabel = decorate;
+  // "По слоям" and "Схема" share one fixed arrangement that nothing can move; "Свободно" has its own, remembered between visits.
   let freePositions;
+  const rememberFree = () => { freePositions = new Map(fileNodes().map((node) => [node.id(), { ...node.position() }])); };
 
   const visible = () => canvas.clientWidth > 0 && canvas.clientHeight > 0;
   function fit() {
@@ -702,23 +704,24 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     if (activeMode === layoutMode) return;
     const anchor = cameraAnchor();
     if (activeMode === 'free') {
-      freePositions = new Map(fileNodes().map((node) => [node.id(), { ...node.position() }]));
+      rememberFree();
       graph.batch(removeFolders);
     }
     activeMode = layoutMode;
     graph.batch(() => {
       const blocks = fileNodes();
-      if (activeMode === 'scheme') { layerPositions ??= layeredPositions(); blocks.positions((node) => layerPositions.get(node.id())); routeScheme(); }
-      graph.elements().toggleClass('scheme', activeMode === 'scheme');
       if (activeMode === 'free') {
         const arranged = freeArrangement();
-        freePositions ??= arranged.positions;
-        blocks.grabify().positions((node) => freePositions.get(node.id()));
+        freePositions ??= clonePositions(arranged.positions);
+        blocks.grabify().positions((node) => positionOf(freePositions, node.id()));
         addFolders(arranged.groups);
       } else {
+        // The fixed arrangement is only read, never handed over: what a block does in "Свободно" cannot reach it.
         layerPositions ??= layeredPositions();
-        blocks.ungrabify().positions((node) => layerPositions.get(node.id()));
+        blocks.ungrabify().positions((node) => positionOf(layerPositions, node.id()));
       }
+      if (activeMode === 'scheme') routeScheme();
+      graph.elements().toggleClass('scheme', activeMode === 'scheme');
     });
     syncFolders();
     decorate();
@@ -737,6 +740,7 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     if (near) selectEdge(edges[near.data('index')]);
     else selectPath('');
   });
+  graph.on('dragfree', 'node', () => { if (activeMode === 'free') rememberFree(); });
   graph.on('tap', 'node', (event) => selectPath(event.target.id()));
   graph.on('tap', 'edge', (event) => selectEdge(edges[event.target.data('index')]));
   graph.on('mousemove', (event) => {
