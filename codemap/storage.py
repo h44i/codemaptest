@@ -149,6 +149,12 @@ def initialize(database: Path) -> None:
                 insight TEXT NOT NULL,
                 PRIMARY KEY (repository, sha, path)
             );
+            CREATE TABLE IF NOT EXISTS graph_overview (
+                repository TEXT NOT NULL,
+                sha TEXT NOT NULL,
+                overview TEXT NOT NULL,
+                PRIMARY KEY (repository, sha)
+            );
             CREATE TABLE IF NOT EXISTS app_setting (
                 name TEXT PRIMARY KEY,
                 value TEXT NOT NULL
@@ -420,6 +426,26 @@ def save_insight(database: Path, repository: str, sha: str, path: str, insight: 
         connection.execute(
             "INSERT OR REPLACE INTO file_insight (repository, sha, path, insight) VALUES (?, ?, ?, ?)",
             (repository, sha, path, insight),
+        )
+
+
+def saved_graph_overview(database: Path, repository: str, sha: str) -> str | None:
+    with closing(connect(database)) as connection, connection:
+        connection.execute("BEGIN")
+        require_snapshot(connection, repository, sha)
+        row = connection.execute(
+            "SELECT overview FROM graph_overview WHERE repository = ? AND sha = ?", (repository, sha),
+        ).fetchone()
+        return row[0] if row else None
+
+
+def save_graph_overview(database: Path, repository: str, sha: str, overview: str) -> None:
+    with closing(connect(database)) as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
+        require_snapshot(connection, repository, sha)
+        connection.execute(
+            "INSERT OR REPLACE INTO graph_overview (repository, sha, overview) VALUES (?, ?, ?)",
+            (repository, sha, overview),
         )
 
 

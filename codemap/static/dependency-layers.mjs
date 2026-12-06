@@ -148,17 +148,38 @@ export function impactOf(path, edges) {
   return queue.slice(1);
 }
 
+// `short` is the second line of a block in the graph. The role says what a file is for, not where it stands in the imports:
+// a file that everybody imports but that only holds errors or small helpers is not the "foundation" of a project.
 export const ROLES = {
-  entry: { title: 'Точка входа', hint: 'С него начинается работа: его никто не импортирует, а он использует другие файлы.' },
-  base: { title: 'Основа', hint: 'Не зависит от других файлов проекта, зато на нём держатся другие.' },
-  middle: { title: 'Рабочий модуль', hint: 'Использует другие файлы и сам нужен другим.' },
-  test: { title: 'Тесты', hint: 'Проверяют работу других файлов, в самой программе не участвуют.' },
-  alone: { title: 'Сам по себе', hint: 'Не связан с другими Python-файлами проекта.' },
+  entry: { title: 'Точка входа', short: 'Точка входа', hint: 'С него начинается работа: его никто не импортирует, а он использует другие файлы.' },
+  core: { title: 'Основная логика', short: 'Основная логика', hint: 'Делает то, ради чего написан проект.' },
+  data: { title: 'Работа с данными', short: 'Данные', hint: 'Читает, разбирает или хранит данные и описывает их устройство.' },
+  output: { title: 'Вывод и отчёты', short: 'Вывод и отчёты', hint: 'Показывает или сохраняет результат работы программы.' },
+  config: { title: 'Настройки', short: 'Настройки', hint: 'Параметры и константы, которые читают другие файлы.' },
+  errors: { title: 'Ошибки и исключения', short: 'Ошибки', hint: 'Описывает сбои программы. Его подключают многие файлы, но основой проекта он не служит: только сообщает о проблемах.' },
+  helper: { title: 'Вспомогательный модуль', short: 'Вспомогательный', hint: 'Мелкие общие функции, которыми пользуются другие файлы.' },
+  base: { title: 'Общий модуль', short: 'Общий модуль', hint: 'Сам не подключает другие файлы проекта, а его используют другие.' },
+  middle: { title: 'Рабочий модуль', short: 'Рабочий модуль', hint: 'Использует другие файлы и сам нужен другим.' },
+  test: { title: 'Тесты', short: 'Тесты', hint: 'Проверяют работу других файлов, в самой программе не участвуют.' },
+  alone: { title: 'Сам по себе', short: 'Сам по себе', hint: 'Не связан с другими Python-файлами проекта.' },
 };
+
+// What a file is for, guessed from its name; the AI of the graph replaces this with a judgement based on the code.
+const NAME_ROLES = [
+  ['errors', /^(errors?|exceptions?|exc)\.py$|_(errors?|exceptions?)\.py$/],
+  ['config', /^(config|configs?|settings|constants?|conf)\.py$/],
+  ['helper', /^(utils?|helpers?|common|tools|misc|compat)\.py$|_utils?\.py$/],
+  ['output', /^(reports?|output|printer|render(er)?|formatters?|display)\.py$/],
+  ['data', /^(models?|schemas?|entities|types)\.py$/],
+];
 
 export function fileRole(path, importers, imports) {
   const name = path.split('/').at(-1);
   if (/(^|\/)tests?\//.test(path) || /^test_.*\.py$|_test\.py$/.test(name) || name === 'conftest.py') return 'test';
+  if (importers || !imports) {
+    const named = NAME_ROLES.find(([, pattern]) => pattern.test(name));
+    if (named) return named[0];
+  }
   if (!importers && !imports) return 'alone';
   if (!importers) return 'entry';
   if (!imports) return 'base';

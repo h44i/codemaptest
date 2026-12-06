@@ -875,6 +875,12 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
   --role-middle: #3c7a5c; --role-middle-bg: #dfeee5;
   --role-test: #7a6a9a; --role-test-bg: #ebe6f3;
   --role-alone: #8a8d85; --role-alone-bg: #eeeeea;
+  --role-core: var(--role-middle); --role-core-bg: var(--role-middle-bg);
+  --role-data: var(--role-base); --role-data-bg: var(--role-base-bg);
+  --role-output: #a0507a; --role-output-bg: #f3e0eb;
+  --role-config: #8a7a2a; --role-config-bg: #f1ecd2;
+  --role-errors: #b04545; --role-errors-bg: #f6dede;
+  --role-helper: #3a8a86; --role-helper-bg: #dcefee;
 }
 .center-graph { grid-template-rows: auto auto minmax(0, 1fr) auto; }
 .graph-key { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; padding: .25rem var(--edge) .5rem; font-size: .8125rem; color: var(--muted); }
@@ -887,6 +893,12 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .role-middle { --c: var(--role-middle); --bg: var(--role-middle-bg); }
 .role-test { --c: var(--role-test); --bg: var(--role-test-bg); }
 .role-alone { --c: var(--role-alone); --bg: var(--role-alone-bg); }
+.role-core { --c: var(--role-core); --bg: var(--role-core-bg); }
+.role-data { --c: var(--role-data); --bg: var(--role-data-bg); }
+.role-output { --c: var(--role-output); --bg: var(--role-output-bg); }
+.role-config { --c: var(--role-config); --bg: var(--role-config-bg); }
+.role-errors { --c: var(--role-errors); --bg: var(--role-errors-bg); }
+.role-helper { --c: var(--role-helper); --bg: var(--role-helper-bg); }
 
 .graph-dock[hidden] { display: none; }
 .graph-dock {
@@ -1245,6 +1257,10 @@ input:not([type='checkbox']):not([type='radio']):focus-visible, select:focus-vis
 .graph-controls > input[type='search'] { flex: 1 1 8rem; max-inline-size: 14rem; }
 .graph-order[aria-pressed='true'] { background: var(--selected); border-color: var(--accent); color: var(--selected-ink, var(--ink)); font-weight: 600; }
 .graph-order[hidden] { display: none; }
+/* What the AI of the graph is doing: names, roles and groups arrive a little after the picture. */
+.graph-ai-state { display: inline-flex; align-items: center; gap: .5rem; color: var(--muted); font-size: .8125rem; }
+.graph-ai-state:empty { display: none; }
+.graph-ai-state .command { min-block-size: 0; padding-block: 0; }
 
 .graph-more { position: relative; }
 .graph-more > summary { list-style: none; display: inline-flex; align-items: center; cursor: pointer; border: 1px solid var(--control-line); }
@@ -1359,6 +1375,10 @@ input:not([type='checkbox']):not([type='radio']):focus-visible, select:focus-vis
   --role-middle: #7fc19f; --role-middle-bg: #213529;
   --role-test: #b3a3d6; --role-test-bg: #2d2840;
   --role-alone: #a5a89f; --role-alone-bg: #2c2e2a;
+  --role-output: #d89ac0; --role-output-bg: #3a2532;
+  --role-config: #d2c36a; --role-config-bg: #35321e;
+  --role-errors: #e08a8a; --role-errors-bg: #3b2222;
+  --role-helper: #7fcac5; --role-helper-bg: #1f3534;
 }
 .role-dot { display: inline-block; inline-size: .5625rem; block-size: .5625rem; border-radius: 50%; background: var(--c, var(--role-alone)); flex: none; }
 .tree-row .role-dot { grid-column: 2; justify-self: center; }

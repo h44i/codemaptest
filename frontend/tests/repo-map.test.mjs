@@ -15,7 +15,8 @@ test('roles follow the imports of each file', () => {
   const roles = roleMap(graph);
   assert.equal(roles.get('pkg/__main__.py'), 'entry');
   assert.equal(roles.get('pkg/parsers.py'), 'middle');
-  assert.equal(roles.get('pkg/errors.py'), 'base');
+  // errors.py is imported by everybody, but it only reports failures: it is not the foundation of the project
+  assert.equal(roles.get('pkg/errors.py'), 'errors');
   assert.equal(roles.get('pkg/lonely.py'), 'alone');
   assert.equal(roles.get('tests/test_parsers.py'), 'test');
   assert.equal(roleMap(null).size, 0);

@@ -20,6 +20,7 @@ from pygments.token import Comment, Keyword, Name, Number, Operator, String
 from starlette.concurrency import run_in_threadpool
 
 from codemap import dependencies, execution, guide, import_jobs, qa, repository, search, storage
+from codemap import overview as graph_overview
 
 PACKAGE = Path(__file__).resolve().parent
 DEFAULT_DATABASE = PACKAGE.parent / "data" / "codemap.sqlite3"
@@ -124,6 +125,13 @@ class ImportGraphResponse(BaseModel):
     edges: list[dependencies.ImportEdge]
     insight_url: str = ""
     edge_code_url: str = ""
+    overview_url: str = ""
+
+
+class GraphOverviewResponse(BaseModel):
+    available: bool
+    reason: str = ""
+    overview: graph_overview.GraphOverview | None = None
 
 
 class EdgeCodeResponse(BaseModel):
@@ -690,7 +698,31 @@ def create_app(database: Path = DEFAULT_DATABASE) -> FastAPI:
             edge_code_url=str(request.url_for("get_edge_code").include_query_params(
                 repository=snapshot.repository, sha=snapshot.sha,
             )),
+            overview_url=str(request.url_for("get_graph_overview").include_query_params(
+                repository=snapshot.repository, sha=snapshot.sha,
+            )),
         )
+
+    @app.get("/map/graph-overview", response_model=GraphOverviewResponse)
+    def get_graph_overview(
+        response: Response, snapshot: Annotated[SnapshotIdentity, Query()],
+    ) -> GraphOverviewResponse:
+        """Названия, роли, группы и порядок чтения для графа: их определяет ИИ, результат сохраняется."""
+        response.headers["Cache-Control"] = "no-store"
+        with snapshot_errors():
+            saved = storage.saved_graph_overview(database, snapshot.repository, snapshot.sha)
+            if saved is not None:
+                return GraphOverviewResponse(
+                    available=True, overview=graph_overview.GraphOverview.model_validate_json(saved),
+                )
+            if problem := qa.provider_problem():
+                return GraphOverviewResponse(
+                    available=False, reason=f"Названия и группы от ИИ недоступны. {problem}",
+                )
+            files = storage.snapshot_python_files(database, snapshot.repository, snapshot.sha)
+            result = graph_overview.build_overview(files, dependencies.import_edges(files))
+            storage.save_graph_overview(database, snapshot.repository, snapshot.sha, result.model_dump_json())
+            return GraphOverviewResponse(available=True, overview=result)
 
     @app.get("/map/execution", response_model=ExecutionResponse)
     def get_execution(

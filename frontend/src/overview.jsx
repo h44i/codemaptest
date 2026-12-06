@@ -7,8 +7,11 @@ import { plural, ROLES } from '../../codemap/static/dependency-layers.mjs';
 const baseName = (path) => path.split('/').at(-1);
 const count = (value, one, few, many) => `${value} ${plural(value, one, few, many)}`;
 const QUESTIONS = ['С чего начать читать этот проект?', 'Как запускается программа?', 'Какие файлы здесь самые важные?'];
-const ORDER = ['entry', 'middle', 'base', 'test', 'alone'];
-const GROUPS = { entry: 'Запуск', middle: 'Логика', base: 'Основа', test: 'Тесты', alone: 'Сами по себе' };
+const ORDER = ['entry', 'core', 'middle', 'data', 'output', 'config', 'errors', 'helper', 'base', 'test', 'alone'];
+const GROUPS = {
+  entry: 'Запуск', core: 'Основная логика', middle: 'Логика', data: 'Данные', output: 'Вывод и отчёты', config: 'Настройки',
+  errors: 'Ошибки', helper: 'Вспомогательные', base: 'Общие модули', test: 'Тесты', alone: 'Сами по себе',
+};
 
 function useLoaded(active, url, snapshot) {
   const [state, setState] = useState({ data: null, error: '' });

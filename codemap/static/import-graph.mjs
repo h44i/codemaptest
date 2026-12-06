@@ -13,7 +13,7 @@ function graphStyle(canvas) {
       selector: 'node[width]',
       style: {
         shape: 'round-rectangle', width: 'data(width)', height: 'data(height)',
-        label: 'data(label)', color: token('--selected-ink'), 'font-family': token('--mono').split(',')[0].replaceAll("'", ''), 'font-size': 14, 'line-height': 1.25,
+        label: 'data(label)', color: token('--selected-ink'), 'font-family': token('--mono').split(',')[0].replaceAll("'", ''), 'font-size': 12, 'line-height': 1.25,
         'text-valign': 'center', 'text-halign': 'center', 'text-wrap': 'wrap',
         'text-max-width': (node) => node.data('width') - 14, 'min-zoomed-font-size': 6,
         'background-color': token('--selected'), 'border-color': token('--accent'), 'border-width': 1,
@@ -50,6 +50,21 @@ function graphStyle(canvas) {
       style: { 'border-width': 4, 'z-index': 2 },
     },
     { selector: 'node.is-filtered', style: { display: 'none' } },
+    // Under the pointer: the block or the arrow lights up, so it is clear that it can be pressed.
+    {
+      selector: 'node.is-hover',
+      style: {
+        'border-width': 4, 'border-color': token('--accent'), opacity: 1, 'z-index': 4,
+        'underlay-color': token('--accent'), 'underlay-opacity': .22, 'underlay-padding': 6, 'underlay-shape': 'round-rectangle',
+      },
+    },
+    {
+      selector: 'edge.is-hover',
+      style: {
+        width: 4.5, 'line-color': token('--accent'), 'target-arrow-color': token('--accent'), opacity: 1, 'z-index': 4, 'arrow-scale': 1.3,
+        'underlay-color': token('--accent'), 'underlay-opacity': .22, 'underlay-padding': 6,
+      },
+    },
     // Folder blocks of the free view: a quiet frame that only groups files.
     {
       selector: 'node.folder',
@@ -60,7 +75,7 @@ function graphStyle(canvas) {
         'text-margin-y': -8, 'text-wrap': 'none', 'min-zoomed-font-size': 6,
       },
     },
-    // "Схема": right-angle arrows, number badges on the corners, plain words on the arrows of the chosen file.
+    // "Схема": right-angle arrows. Number badges on the corners belong to both views.
     {
       selector: 'edge.scheme',
       style: {
@@ -70,15 +85,27 @@ function graphStyle(canvas) {
     },
     { selector: 'edge.scheme.straight', style: { 'curve-style': 'straight' } },
     {
-      selector: 'node.scheme.has-badge',
+      selector: 'node.has-badge',
       style: {
         'background-image': 'data(badge)', 'background-fit': 'none', 'background-clip': 'none', 'background-image-containment': 'over',
         'background-width': 22, 'background-height': 22, 'background-position-x': -9, 'background-position-y': -9, 'bounds-expansion': 14,
       },
     },
+    // The chosen block is filled with the colour of its own role, the same one the program gave it in the key.
+    ...Object.keys(ROLES).map((role) => ({
+      selector: `node.is-focused.role-${role}`,
+      style: {
+        'background-color': token(`--role-${role}`, token('--accent')), 'border-color': token(`--role-${role}`, token('--accent')),
+        color: token('--surface', '#fff'), 'border-width': 3,
+      },
+    })),
+    // The arrows of the chosen file (and a chosen arrow) fade from the colour of the block they leave to the colour of the block they enter.
     {
-      selector: 'node.scheme.is-focused',
-      style: { 'background-color': token('--accent'), color: token('--surface', '#fff'), 'border-color': token('--accent'), 'border-width': 2 },
+      selector: 'edge.is-related[gradient], edge.is-picked[gradient]',
+      style: {
+        'line-fill': 'linear-gradient', 'line-gradient-stop-colors': 'data(gradient)', 'line-gradient-stop-positions': '0% 100%',
+        'target-arrow-color': 'data(arrowColor)',
+      },
     },
   ];
 }
@@ -391,14 +418,15 @@ function createKey(roles) {
   return key;
 }
 
-export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl, edge_code_url: edgeCodeUrl = '' }, openFile) {
+export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl, edge_code_url: edgeCodeUrl = '', overview_url: overviewUrl = '' }, openFile) {
   const canvas = view.querySelector('.graph-canvas');
   const controls = view.querySelector('.graph-controls');
   const picker = controls.elements.file;
   const query = controls.elements['graph-query'];
   const layoutButtons = [...controls.querySelectorAll('[data-layout]')];
-  let layoutMode = 'layers'; // what the buttons ask for: 'layers', 'scheme' or 'free'
-  let activeMode = 'layers'; // what is drawn now
+  let layoutMode = 'scheme'; // what the buttons ask for: 'scheme' or 'free'
+  let activeMode = null; // what is drawn now; nothing until the first view is shown
+  const aiState = view.querySelector('.graph-ai-state');
   const open = controls.querySelector('button[type="submit"]');
   const fitButton = view.querySelector('.graph-fit');
   const zoomIn = view.querySelector('.graph-zoom-in');
@@ -407,23 +435,23 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
   const status = view.querySelector('.graph-selection-status');
   const listeners = new AbortController();
   const { signal } = listeners;
-  const columns = Math.ceil(Math.sqrt(nodes.length));
   const paths = nodes.map(({ path }) => path);
-  const layersFirst = true;
-  function layeredPositions() {
-    const positions = new Map();
-    dependencyLayers(paths, edges).forEach((layer, row) => {
-      layer.forEach((path, column) => positions.set(path, { x: (column - (layer.length - 1) / 2) * 236, y: row * 108 }));
-    });
-    return positions;
-  }
-  let layerPositions = layersFirst ? layeredPositions() : null;
+  const layers = dependencyLayers(paths, edges);
+  // Where the blocks of "Схема" start: files that import others on top, what everybody relies on below.
+  const layerPositions = new Map();
+  layers.forEach((layer, row) => {
+    layer.forEach((path, column) => layerPositions.set(path, { x: (column - (layer.length - 1) / 2) * 236, y: row * 108 }));
+  });
   const importers = new Map(paths.map((path) => [path, new Set()]));
   for (const { source, target } of edges) importers.get(target).add(source);
   const importCount = new Map(paths.map((path) => [path, new Set()]));
   for (const { source, target } of edges) importCount.get(source).add(target);
+  // The name of the file is a first guess; the AI later judges the role by the code itself.
   const roles = new Map(paths.map((path) => [path, fileRole(path, importers.get(path).size, importCount.get(path).size)]));
   const roleOf = (path) => roles.get(path);
+  const names = new Map(); // short names of the blocks, given by the AI
+  const groupOfPath = new Map(); // path -> `ai:<group name>`, given by the AI; files without it are grouped by folder
+  const groupLabel = (key) => (key.startsWith('ai:') ? key.slice(3) : folderLabel(key));
   let selectedPath = '';
   let selectedEdge = null;
   const details = createDetails(
@@ -467,21 +495,27 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
       view.style.removeProperty('--graph-drag-height');
     },
   });
-  const usedRoles = Object.keys(ROLES).filter((role) => [...roles.values()].includes(role));
-  const key = createKey(usedRoles);
-  view.querySelector('.graph-key-slot')?.replaceChildren(key);
-  const order = readingOrder(paths, edges);
-  const numbers = layoutNumbers(order, dependencyLayers(paths, edges));
+  // The key of colours lists only the roles that are present, and is drawn again when the AI changes them.
+  let key = null;
+  const renderKey = () => {
+    key?.remove();
+    key = createKey(Object.keys(ROLES).filter((role) => [...roles.values()].includes(role)));
+    view.querySelector('.graph-key-slot')?.replaceChildren(key);
+  };
+  renderKey();
+  // Numbers say where to start reading; they stand in the same places in "Схема" and in "Свободно".
+  let order = readingOrder(paths, edges);
+  let numbers = layoutNumbers(order, layers);
   const orderButton = view.querySelector('.graph-order');
   let showNumbers = Boolean(orderButton) && order.length > 1;
-  if (orderButton) {
+  const syncOrderButton = () => {
+    if (!orderButton) return;
     orderButton.hidden = order.length < 2;
     orderButton.setAttribute('aria-pressed', String(showNumbers));
-  }
-  const nodeLabel = (path) => {
-    const number = showNumbers && activeMode !== 'scheme' ? numbers.get(path) : undefined;
-    return `${number ? `${number} · ` : ''}${shorten(base(path), 24)}\n${ROLES[roleOf(path)].title}`;
   };
+  syncOrderButton();
+  // The first line is the file, the second is what it does: the name given by the AI, or the role while there is none.
+  const nodeLabel = (path) => `${shorten(base(path), 21)}\n${shorten(names.get(path) ?? ROLES[roleOf(path)].short, 21)}`;
   const weight = ({ path, rank }) => rank ?? importers.get(path).size;
   const weights = nodes.map(weight);
   const minWeight = Math.min(...weights);
@@ -490,7 +524,7 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
   const graph = cytoscape({
     container: canvas,
     elements: {
-      nodes: nodes.map((node, index) => {
+      nodes: nodes.map((node) => {
         const { path, file_url } = node;
         const importance = maxWeight > minWeight ? Math.sqrt((weight(node) - minWeight) / (maxWeight - minWeight)) : 0;
         return {
@@ -499,7 +533,7 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
             id: path, url: file_url, label: nodeLabel(path),
             width: 168 + importance * 36, height: 52 + importance * 14,
           },
-          position: layerPositions ? positionOf(layerPositions, path) : { x: (index % columns) * 210, y: Math.floor(index / columns) * 180 },
+          position: positionOf(layerPositions, path),
         };
       }),
       edges: edges.map(({ source, target }, index) => ({ data: { id: `import-${index}`, source, target, index } })),
@@ -528,14 +562,21 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
       const number = numbers.get(node.id());
       node.data('label', nodeLabel(node.id()));
       if (number) node.data('badge', badgeImage(number, fill, ink));
-      node.toggleClass('has-badge', activeMode === 'scheme' && showNumbers && Boolean(number));
+      node.toggleClass('has-badge', showNumbers && Boolean(number));
+    }));
+    // Every arrow knows the colours of its two blocks: it shows them as a gradient while the arrow is related to the chosen file.
+    const roleColor = (path) => tokens.getPropertyValue(`--role-${roleOf(path)}`).trim() || tokens.getPropertyValue('--accent').trim();
+    graph.batch(() => graph.edges().forEach((edge) => {
+      const to = roleColor(edge.data('target'));
+      edge.data({ gradient: `${roleColor(edge.data('source'))} ${to}`, arrowColor: to });
     }));
   };
   const relabel = decorate;
   // Each view has its own arrangement: where the blocks start (never touched) and what the person has made of it (remembered).
-  const freeLayout = (() => { let layout; return () => (layout ??= freeArrangement()); })();
+  let freeCache = null;
+  const freeLayout = () => (freeCache ??= freeArrangement());
   const homeOf = (mode) => (mode === 'free' ? freeLayout().positions : layerPositions);
-  const remembered = { layers: null, scheme: null, free: null };
+  const remembered = { scheme: null, free: null };
   const rememberHere = () => { remembered[activeMode] = new Map(fileNodes().map((node) => [node.id(), { ...node.position() }])); };
   const isMoved = () => {
     const home = homeOf(activeMode);
@@ -560,29 +601,6 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
       graph.zoom(floor);
       graph.pan({ x: canvas.clientWidth / 2 - ((box.x1 + box.x2) / 2) * floor, y: 24 - box.y1 * floor });
     }
-  }
-
-  // Switching the view must not throw the camera away: the zoom stays, and one block stays where it was on the screen.
-  function cameraAnchor() {
-    if (!visible()) return null;
-    let node = selectedPath ? graph.getElementById(selectedPath) : null;
-    if (!node || node.empty() || node.hasClass('is-filtered')) {
-      const centre = { x: graph.width() / 2, y: graph.height() / 2 };
-      let nearest = Infinity;
-      node = null;
-      fileNodes().filter((item) => !item.hasClass('is-filtered')).forEach((item) => {
-        const at = item.renderedPosition();
-        const distance = Math.hypot(at.x - centre.x, at.y - centre.y);
-        if (distance < nearest) { nearest = distance; node = item; }
-      });
-    }
-    return node ? { id: node.id(), at: { ...node.renderedPosition() } } : null;
-  }
-
-  function keepCamera(anchor) {
-    if (!anchor) { fit(); return; }
-    const now = graph.getElementById(anchor.id).renderedPosition();
-    graph.panBy({ x: anchor.at.x - now.x, y: anchor.at.y - now.y });
   }
 
   function centerSelection() {
@@ -675,12 +693,16 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     selectPath(matches.has(selectedPath) ? selectedPath : firstMatch ?? '');
   }
 
-  const freeArrangement = () => groupedPositions(paths, dependencyLayers(paths, edges), (path) => roleOf(path) === 'test', numbers);
+  // The free view puts files into the groups of the AI (by folder while the AI has not answered or is not available).
+  const freeArrangement = () => groupedPositions(
+    paths, layers, (path) => roleOf(path) === 'test', numbers,
+    { groupOf: (path) => groupOfPath.get(path) ?? folder(path), labelOf: groupLabel },
+  );
 
-  // Folder frames exist only in the free view: they are real parents of the file blocks, so a dragged block keeps its frame in step.
+  // Group frames exist only in the free view: they are real parents of the file blocks, so a dragged block keeps its frame in step.
   function addFolders(groups) {
     if (groups.length < 2) return;
-    graph.add(groups.map(({ folder }) => ({ group: 'nodes', classes: 'folder', data: { id: `folder:${folder}`, label: folderLabel(folder) } })));
+    graph.add(groups.map(({ folder: id, label }) => ({ group: 'nodes', classes: 'folder', data: { id: `folder:${id}`, label } })));
     for (const { folder, paths: members } of groups) for (const path of members) graph.getElementById(path).move({ parent: `folder:${folder}` });
   }
 
@@ -720,8 +742,8 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
 
   function changeLayout() {
     if (activeMode === layoutMode) return;
-    const anchor = cameraAnchor();
-    rememberHere();
+    const first = activeMode === null;
+    if (!first) rememberHere();
     if (activeMode === 'free') graph.batch(removeFolders);
     activeMode = layoutMode;
     showMode(activeMode);
@@ -729,7 +751,11 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     decorate();
     syncReset();
     graph.forceRender();
-    keepCamera(anchor);
+    // The two views are far apart on the canvas, so the camera goes to the new picture instead of staying where the old one was.
+    if (!first) {
+      if (selectedPath) centerSelection();
+      else fit();
+    }
   }
 
   // Puts the blocks of the view that is open back where they started; the other views keep what the person made of them.
@@ -770,10 +796,22 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
   });
   graph.on('tap', 'node', (event) => selectPath(event.target.id()));
   graph.on('tap', 'edge', (event) => selectEdge(edges[event.target.data('index')]));
+  // The block or the arrow under the pointer lights up and the cursor becomes a hand: both can be pressed.
+  let hovered = null;
+  function hover(target) {
+    if (hovered === target) return;
+    hovered?.removeClass('is-hover');
+    hovered = target;
+    hovered?.addClass('is-hover');
+    canvas.style.cursor = target ? 'pointer' : '';
+  }
   graph.on('mousemove', (event) => {
-    const overEdge = event.target === graph ? Boolean(edgeNear(event.renderedPosition)) : event.target.isEdge();
-    canvas.style.cursor = overEdge ? 'pointer' : '';
+    const { target } = event;
+    if (target === graph) hover(edgeNear(event.renderedPosition)); // thin arrows are found by distance, not by an exact hit
+    else if (target.isEdge() || !(target.hasClass('folder') || target.hasClass('is-filtered'))) hover(target);
+    else hover(null);
   });
+  graph.on('mouseout', (event) => { if (event.target === graph) hover(null); });
   query.addEventListener('input', updateMatches, { signal });
   query.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' || event.isComposing) return;
@@ -813,9 +851,77 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
   resetButton?.addEventListener('click', resetLayout, { signal });
   zoomIn.addEventListener('click', () => zoom(1.25), { signal });
   zoomOut.addEventListener('click', () => zoom(.8), { signal });
+  // ---- The AI of the graph: names of the blocks, roles by meaning, groups and the order of reading ----------------------
+  // The picture is drawn at once from the imports; what the AI says arrives a little later and is kept for this snapshot.
+  const roleClasses = Object.keys(ROLES).map((role) => `role-${role}`).join(' ');
+  function setAiState(text, hint = '', retry = null) {
+    if (!aiState) return;
+    aiState.replaceChildren(text);
+    aiState.title = hint;
+    if (retry) {
+      const again = element('button', 'command', 'Повторить');
+      again.type = 'button';
+      again.addEventListener('click', retry);
+      aiState.append(again);
+    }
+  }
+
+  function applyOverview({ files: described, groups, reading_order: reading }) {
+    // A person who has already moved blocks in "Свободно" keeps them: the new groups would not match their places.
+    const keepFree = activeMode === 'free' && isMoved();
+    for (const { path, name, role } of described) {
+      if (!roles.has(path)) continue;
+      names.set(path, name);
+      if (ROLES[role] && roleOf(path) !== 'test') roles.set(path, role);
+    }
+    groupOfPath.clear();
+    for (const group of groups) for (const path of group.paths) if (roles.has(path)) groupOfPath.set(path, `ai:${group.name}`);
+    const known = reading.filter((path) => roles.has(path));
+    if (known.length > 1) {
+      if (order.length < 2) showNumbers = Boolean(orderButton);
+      order = known;
+      numbers = layoutNumbers(order, layers);
+    }
+    graph.batch(() => fileNodes().forEach((node) => {
+      node.removeClass(roleClasses);
+      node.addClass(`role-${roleOf(node.id())}`);
+    }));
+    renderKey();
+    syncOrderButton();
+    if (!keepFree) {
+      freeCache = null;
+      remembered.free = null;
+      if (activeMode === 'free') {
+        graph.batch(() => { removeFolders(); showMode('free'); });
+        syncFolders();
+        fit();
+      }
+    }
+    decorate();
+    syncReset();
+  }
+
+  function loadOverview() {
+    if (!overviewUrl) return;
+    setAiState('ИИ определяет названия и группы…');
+    fetch(overviewUrl, { signal, headers: { Accept: 'application/json' } })
+      .then(async (response) => {
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : `ошибка ${response.status}`);
+        return data;
+      })
+      .then((data) => {
+        if (!data.available || !data.overview) { setAiState('Без ИИ: группы по папкам', data.reason); return; }
+        applyOverview(data.overview);
+        setAiState('');
+      })
+      .catch((error) => { if (!signal.aborted) setAiState(`ИИ не ответил: ${shorten(error.message, 48)}`, error.message, loadOverview); });
+  }
+
   updateMatches();
   changeLayout();
   syncReset();
+  loadOverview();
 
   let fitted = false;
   const observer = new ResizeObserver(([entry]) => {
@@ -835,7 +941,8 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     splitter.destroy();
     view.style.removeProperty('--details-height');
     details.panel.remove();
-    key.remove();
+    key?.remove();
+    aiState?.replaceChildren();
     listeners.abort();
     observer.disconnect();
     themeObserver.disconnect();

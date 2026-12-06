@@ -17,13 +17,14 @@ export function folderLabel(folder) {
 // Blocks of the free view: files are grouped by folder, every folder is a tidy grid,
 // and inside a folder files follow the same top-down order as the numbers of the layered view.
 // Nothing here is random: the same project always gives the same picture.
-export function groupedPositions(paths, layers, isTest = () => false, numbers = new Map()) {
+// By default a group is a folder; `groupOf` may name another group of a file (for example one chosen by the AI) and `labelOf` its caption.
+export function groupedPositions(paths, layers, isTest = () => false, numbers = new Map(), { groupOf = folderOf, labelOf = folderLabel } = {}) {
   const rank = new Map(layers.flat().map((path, index) => [path, index]));
   // Files with a reading number come first, in that order; the rest follow the order of the layers.
   const rankOf = (path) => (numbers.has(path) ? numbers.get(path) : 1000 + (rank.get(path) ?? Number.MAX_SAFE_INTEGER / 2));
   const byFolder = new Map();
   for (const path of paths) {
-    const folder = folderOf(path);
+    const folder = groupOf(path);
     if (!byFolder.has(folder)) byFolder.set(folder, []);
     byFolder.get(folder).push(path);
   }
@@ -57,7 +58,7 @@ export function groupedPositions(paths, layers, isTest = () => false, numbers = 
     x += group.width + GROUP_GAP;
     lineHeight = Math.max(lineHeight, group.height);
   }
-  return { positions, groups: groups.map(({ folder, paths: members }) => ({ folder, paths: members })) };
+  return { positions, groups: groups.map(({ folder, paths: members }) => ({ folder, label: labelOf(folder), paths: members })) };
 }
 
 // Round badge with the reading number, drawn in a corner of a block.
