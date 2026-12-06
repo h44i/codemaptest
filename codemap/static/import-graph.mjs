@@ -65,14 +65,6 @@ function graphStyle(canvas) {
         'underlay-color': token('--accent'), 'underlay-opacity': .22, 'underlay-padding': 6,
       },
     },
-    // The block under the pointer lights up in its own colour, the one the program gave its role.
-    ...Object.keys(ROLES).map((role) => ({
-      selector: `node.is-hover.role-${role}`,
-      style: {
-        'border-color': token(`--role-${role}`, token('--accent')), 'border-width': 4,
-        'underlay-color': token(`--role-${role}`, token('--accent')), 'underlay-opacity': .4, 'underlay-padding': 7,
-      },
-    })),
     // Folder blocks of the free view: a quiet frame that only groups files.
     {
       selector: 'node.folder',
@@ -109,7 +101,7 @@ function graphStyle(canvas) {
     })),
     // The arrows of the chosen file (and a chosen arrow) fade from the colour of the block they leave to the colour of the block they enter.
     {
-      selector: 'edge.is-related[gradient], edge.is-picked[gradient], edge.is-hover[gradient]',
+      selector: 'edge.is-related[gradient], edge.is-picked[gradient]',
       style: {
         'line-fill': 'linear-gradient', 'line-gradient-stop-colors': 'data(gradient)', 'line-gradient-stop-positions': '0% 100%',
         'target-arrow-color': 'data(arrowColor)',
