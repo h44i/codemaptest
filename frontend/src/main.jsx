@@ -202,9 +202,15 @@ function App({ initial }) {
     return () => { window.removeEventListener('popstate', back); navigation.current?.abort(); };
   }, []);
 
-  async function openSnapshot(item) {
+  async function openSnapshot(item, report = () => {}) {
     navigation.current?.abort();
     const { data } = await requestJson(view.urls.open, { method: 'POST', body: item });
+    // The AI reads the whole project first: the person gets in only when the names, roles and groups of the graph are ready.
+    // When it cannot answer (no model, no key, an error), the project opens all the same.
+    if (view.urls.overview) {
+      report('Разбираем проект…');
+      await requestJson(withQuery(view.urls.overview, item)).catch(() => {});
+    }
     if (disclosure.current) disclosure.current.open = false;
     history.pushState(null, '', withQuery(view.urls.index, item));
     setView(data);

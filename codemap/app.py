@@ -19,7 +19,7 @@ from pygments.lexers.python import PythonLexer
 from pygments.token import Comment, Keyword, Name, Number, Operator, String
 from starlette.concurrency import run_in_threadpool
 
-from codemap import dependencies, execution, guide, import_jobs, qa, repository, search, storage
+from codemap import dependencies, deepwiki, execution, guide, import_jobs, qa, repository, search, storage
 from codemap import overview as graph_overview
 
 PACKAGE = Path(__file__).resolve().parent
@@ -50,6 +50,22 @@ class SnapshotIdentity(BaseModel):
 class QuestionRequest(SnapshotIdentity):
     question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=qa.QUESTION_LIMIT)]
     retrieval_mode: Literal["text", "semantic", "hybrid", "graph"] = "semantic"
+
+
+class DeepWikiRequest(SnapshotIdentity):
+    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=qa.QUESTION_LIMIT)]
+
+
+class DeepWikiCall(BaseModel):
+    server: str
+    tool: str
+    arguments: dict[str, str]
+
+
+class DeepWikiResponse(BaseModel):
+    answer: str
+    url: str | None = None
+    call: DeepWikiCall
 
 
 class SearchRequest(SnapshotIdentity):
@@ -126,6 +142,8 @@ class ImportGraphResponse(BaseModel):
     insight_url: str = ""
     edge_code_url: str = ""
     overview_url: str = ""
+    # The reading of the AI, when it is already saved: the graph is then drawn complete at once.
+    overview: graph_overview.GraphOverview | None = None
 
 
 class GraphOverviewResponse(BaseModel):
@@ -452,6 +470,20 @@ def guide_items(
             for item, source in zip(items, source_links(request, snapshot, ranges), strict=True)]
 
 
+def deepwiki_answer(payload: DeepWikiRequest, database: Path) -> DeepWikiResponse:
+    """Вопрос о репозитории снимка уходит на MCP-сервер DeepWiki; ответ не проверяется и не сохраняется в истории."""
+    with snapshot_errors():
+        storage.snapshot_paths(database, payload.repository, payload.sha)
+    try:
+        answer = deepwiki.ask(payload.repository, payload.question)
+    except deepwiki.DeepWikiUnavailable as error:
+        raise HTTPException(502, str(error)) from error
+    return DeepWikiResponse(
+        answer=answer.text, url=answer.url,
+        call=DeepWikiCall(server=answer.server, tool=answer.tool, arguments=answer.arguments),
+    )
+
+
 def create_app(database: Path = DEFAULT_DATABASE) -> FastAPI:
     @asynccontextmanager
     async def lifespan(application: FastAPI):
@@ -522,7 +554,9 @@ def create_app(database: Path = DEFAULT_DATABASE) -> FastAPI:
                 "ask": str(request.url_for("stream_question")), "history": str(request.url_for("get_question_history")),
                 "map": str(request.url_for("get_repository_map")), "guide": str(request.url_for("get_guide")),
                 "search": str(request.url_for("search_snapshot")), "graph": str(request.url_for("get_import_graph")),
+                "overview": str(request.url_for("get_graph_overview")),
                 "flow": str(request.url_for("get_execution")),
+                "deepwiki": str(request.url_for("ask_deepwiki")),
                 "llm": str(request.url_for("get_llm_status")),
                 "graphModule": str(request.url_for("static", path="import-graph.mjs").include_query_params(v=asset_revision)),
             },
@@ -587,6 +621,10 @@ def create_app(database: Path = DEFAULT_DATABASE) -> FastAPI:
             question_stream(request, payload, database), media_type="text/event-stream",
             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
         )
+
+    @app.post("/question/deepwiki", response_model=DeepWikiResponse)
+    async def ask_deepwiki(payload: DeepWikiRequest) -> DeepWikiResponse:
+        return await run_in_threadpool(deepwiki_answer, payload, database)
 
     @app.get("/question/history", response_model=list[HistoryItem])
     def get_question_history(
@@ -677,6 +715,7 @@ def create_app(database: Path = DEFAULT_DATABASE) -> FastAPI:
         response.headers["Cache-Control"] = "no-store"
         with snapshot_errors():
             files = storage.snapshot_python_files(database, snapshot.repository, snapshot.sha)
+            saved = storage.saved_graph_overview(database, snapshot.repository, snapshot.sha)
         index_url = request.url_for("index")
         edges = dependencies.import_edges(files)
         outgoing = {file.path: set() for file in files}
@@ -701,6 +740,7 @@ def create_app(database: Path = DEFAULT_DATABASE) -> FastAPI:
             overview_url=str(request.url_for("get_graph_overview").include_query_params(
                 repository=snapshot.repository, sha=snapshot.sha,
             )),
+            overview=graph_overview.GraphOverview.model_validate_json(saved) if saved is not None else None,
         )
 
     @app.get("/map/graph-overview", response_model=GraphOverviewResponse)

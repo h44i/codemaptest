@@ -136,9 +136,7 @@ function ImportGraph({ active, urls, graph, retryGraph, openFile }) {
         <button className="command" type="button" data-layout="scheme" aria-pressed="true" title="Слои: сверху файлы, которые подключают другие, внизу — на что все опираются. Линии с прямыми углами, номера на углах блоков. Блоки можно двигать, линии перестроятся">Схема</button>
         <button className="command" type="button" data-layout="free" aria-pressed="false" title="Файлы собраны в группы по смыслу (их определяет ИИ, без него — по папкам). Номера те же, что в схеме. Блоки можно двигать, расположение запоминается">Свободно</button>
       </div>
-      <button className="command graph-order" type="button" aria-pressed="true" title="Номера показывают, в каком порядке удобно читать файлы: сверху вниз">Номера</button>
-      <span className="graph-ai-state" role="status" />
-      <details className="graph-more">
+      <button className="command graph-order" type="button" aria-pressed="true" title="Номера показывают, в каком порядке удобно читать файлы: сверху вниз">Номера</button>      <details className="graph-more">
         <summary className="command" title="Выбрать файл из списка">Файлы</summary>
         <div className="graph-more-panel">
           <label htmlFor="graph-file">Модуль</label><select id="graph-file" name="file" />

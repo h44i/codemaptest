@@ -95,6 +95,21 @@ class GraphOverviewTest(unittest.TestCase):
         self.assertEqual(groups["Тесты"], ["tests/test_analysis.py"])
         self.assertEqual(overview["reading_order"], ["pkg/__main__.py", "pkg/analysis.py"])
 
+    def test_graph_carries_the_saved_reading_so_it_is_drawn_complete_at_once(self):
+        graph = self.client.get("/map/import-graph", params=SNAPSHOT).json()
+        self.assertIsNone(graph["overview"])  # nothing is saved yet and the graph request never calls the model
+        self.transport.assert_not_called()
+        self.get()
+        self.transport.reset_mock()
+        graph = self.client.get("/map/import-graph", params=SNAPSHOT).json()
+        self.assertEqual(graph["overview"]["files"][0]["name"], "Запуск из консоли")
+        self.transport.assert_not_called()
+
+    def test_workspace_gives_the_address_the_page_waits_on_before_it_opens_a_project(self):
+        urls = self.client.get("/workspace", params=SNAPSHOT, headers={"Accept": "application/json"})
+        self.assertEqual(urls.status_code, 200)
+        self.assertTrue(urls.json()["urls"]["overview"].endswith("/map/graph-overview"))
+
     def test_second_request_comes_from_the_cache_without_calling_the_model(self):
         self.get()
         self.transport.reset_mock()

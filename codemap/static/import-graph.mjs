@@ -426,7 +426,7 @@ function createKey(roles) {
   return key;
 }
 
-export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl, edge_code_url: edgeCodeUrl = '', overview_url: overviewUrl = '' }, openFile) {
+export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl, edge_code_url: edgeCodeUrl = '', overview_url: overviewUrl = '', overview: savedOverview = null }, openFile) {
   const canvas = view.querySelector('.graph-canvas');
   const controls = view.querySelector('.graph-controls');
   const picker = controls.elements.file;
@@ -434,7 +434,6 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
   const layoutButtons = [...controls.querySelectorAll('[data-layout]')];
   let layoutMode = 'scheme'; // what the buttons ask for: 'scheme' or 'free'
   let activeMode = null; // what is drawn now; nothing until the first view is shown
-  const aiState = view.querySelector('.graph-ai-state');
   const open = controls.querySelector('button[type="submit"]');
   const fitButton = view.querySelector('.graph-fit');
   const zoomIn = view.querySelector('.graph-zoom-in');
@@ -862,17 +861,6 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
   // ---- The AI of the graph: names of the blocks, roles by meaning, groups and the order of reading ----------------------
   // The picture is drawn at once from the imports; what the AI says arrives a little later and is kept for this snapshot.
   const roleClasses = Object.keys(ROLES).map((role) => `role-${role}`).join(' ');
-  function setAiState(text, hint = '', retry = null) {
-    if (!aiState) return;
-    aiState.replaceChildren(text);
-    aiState.title = hint;
-    if (retry) {
-      const again = element('button', 'command', 'Повторить');
-      again.type = 'button';
-      again.addEventListener('click', retry);
-      aiState.append(again);
-    }
-  }
 
   function applyOverview({ files: described, groups, reading_order: reading }) {
     // A person who has already moved blocks in "Свободно" keeps them: the new groups would not match their places.
@@ -909,27 +897,22 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     syncReset();
   }
 
+  // Normally the AI has already read the project while it was being opened and the answer comes with the graph, so the first
+  // picture is complete. Only a project opened without that (no model then) asks again, silently: if the AI is still not there,
+  // the graph stays as drawn, with groups by folder and roles by file name.
   function loadOverview() {
     if (!overviewUrl) return;
-    setAiState('ИИ определяет названия и группы…');
     fetch(overviewUrl, { signal, headers: { Accept: 'application/json' } })
-      .then(async (response) => {
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : `ошибка ${response.status}`);
-        return data;
-      })
-      .then((data) => {
-        if (!data.available || !data.overview) { setAiState('Без ИИ: группы по папкам', data.reason); return; }
-        applyOverview(data.overview);
-        setAiState('');
-      })
-      .catch((error) => { if (!signal.aborted) setAiState(`ИИ не ответил: ${shorten(error.message, 48)}`, error.message, loadOverview); });
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => { if (data?.available && data.overview) applyOverview(data.overview); })
+      .catch(() => {});
   }
 
+  if (savedOverview) applyOverview(savedOverview);
   updateMatches();
   changeLayout();
   syncReset();
-  loadOverview();
+  if (!savedOverview) loadOverview();
 
   let fitted = false;
   const observer = new ResizeObserver(([entry]) => {
@@ -950,7 +933,6 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     view.style.removeProperty('--details-height');
     details.panel.remove();
     key?.remove();
-    aiState?.replaceChildren();
     listeners.abort();
     observer.disconnect();
     themeObserver.disconnect();

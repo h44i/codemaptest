@@ -38,7 +38,7 @@ function Catalog({ view, openSnapshot, onCatalog, focusDisclosure, pending, setP
         job = (await requestJson(result.location)).data;
       }
       if (job.stage === 'failed') throw new Error(job.message);
-      await openSnapshot({ repository: job.repository, sha: job.sha });
+      await openSnapshot({ repository: job.repository, sha: job.sha }, setProgress);
       setUrl('');
     } catch (error) {
       setError(error.message);
@@ -50,9 +50,13 @@ function Catalog({ view, openSnapshot, onCatalog, focusDisclosure, pending, setP
   }
 
   async function open(item) {
+    if (pending) return;
     setError('');
-    try { await openSnapshot({ repository: item.repository, sha: item.sha }); }
+    setPending(true);
+    setProgress('Открываем проект…');
+    try { await openSnapshot({ repository: item.repository, sha: item.sha }, setProgress); }
     catch (error) { setError(error.message); }
+    finally { setPending(false); setProgress(''); }
   }
 
   async function remove(item) {

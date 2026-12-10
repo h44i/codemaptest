@@ -1257,10 +1257,6 @@ input:not([type='checkbox']):not([type='radio']):focus-visible, select:focus-vis
 .graph-controls > input[type='search'] { flex: 1 1 8rem; max-inline-size: 14rem; }
 .graph-order[aria-pressed='true'] { background: var(--selected); border-color: var(--accent); color: var(--selected-ink, var(--ink)); font-weight: 600; }
 .graph-order[hidden] { display: none; }
-/* What the AI of the graph is doing: names, roles and groups arrive a little after the picture. */
-.graph-ai-state { display: inline-flex; align-items: center; gap: .5rem; color: var(--muted); font-size: .8125rem; }
-.graph-ai-state:empty { display: none; }
-.graph-ai-state .command { min-block-size: 0; padding-block: 0; }
 
 .graph-more { position: relative; }
 .graph-more > summary { list-style: none; display: inline-flex; align-items: center; cursor: pointer; border: 1px solid var(--control-line); }
