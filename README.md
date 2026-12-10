@@ -63,8 +63,8 @@ python run_codemap.py
 Установите Git и запустите Docker Desktop или Docker Engine с [плагином Docker Compose](https://docs.docker.com/compose/install/).
 
 ```bash
-git clone https://github.com/xxkliff/codemap.git
-cd codemap
+git clone https://github.com/h44i/codemaptest.git
+cd codemaptest
 docker compose up --build --wait -d
 docker compose exec ollama ollama pull qwen3:4b
 docker compose exec ollama ollama pull qwen3-embedding:0.6b
@@ -82,8 +82,8 @@ Compose запускает CodeMap и Ollama. Две команды `pull` за�
 **macOS**
 
 ```bash
-git clone https://github.com/xxkliff/codemap.git
-cd codemap
+git clone https://github.com/h44i/codemaptest.git
+cd codemaptest
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
@@ -95,8 +95,8 @@ CODEMAP_OLLAMA_MODEL=qwen3:4b CODEMAP_EMBEDDING_MODEL=qwen3-embedding:0.6b pytho
 **Windows (PowerShell)**
 
 ```powershell
-git clone https://github.com/xxkliff/codemap.git
-cd codemap
+git clone https://github.com/h44i/codemaptest.git
+cd codemaptest
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ollama pull qwen3:4b
@@ -115,3 +115,28 @@ $env:CODEMAP_EMBEDDING_MODEL = 'qwen3-embedding:0.6b'
 Смысловой поиск используется по умолчанию и помогает подбирать код для ответов. При недоступной модели сервис ищет по словам. [Оценка поиска](eval/README.md)
 
 Рабочая область написана на React, серверная часть использует Python, FastAPI, SQLite и Ollama. Сборка React включена в репозиторий. После правок компонентов её можно обновить командами `npm ci --prefix frontend` и `npm run build --prefix frontend`.
+
+## Исследование пользователей
+
+Опрос и разговоры с пользователями, выводы и изменения в продукте: [docs/user-research.md](docs/user-research.md).
+
+## Команда и роли
+
+| Участник | Группа | Вклад |
+| --- | --- | --- |
+| ____ | ____ | ____ |
+
+Работа велась по цепочке ролей, каждая оставляла файл для следующей:
+
+| Роль | Результат | Файл |
+| --- | --- | --- |
+| Аналитик | Требования и критерии приёмки | [docs/spec.md](docs/spec.md) |
+| Дизайнер | Описание интерфейса; перед правками UI агент обязан его прочитать (см. `AGENTS.md`) | [ui.md](ui.md) |
+| Разработчик | Код приложения | `codemap/`, `frontend/` |
+| Тестировщик | Отчёт проверки | [docs/review.md](docs/review.md) |
+
+Свой скилл: [codemap-citation-check](.agents/skills/codemap-citation-check/SKILL.md) проверяет, что ссылка на строки подтверждает утверждение в ответе. Субагенты в `.codex/agents` взяты из проекта VoltAgent awesome-codex-subagents (лицензия MIT).
+
+## Сторонние MCP
+
+В проекте подключены DeepWiki и Microsoft Learn (`.vscode/mcp.json`). Как воспроизвести, скриншот вызова и результат сравнения: [docs/mcp.md](docs/mcp.md).
