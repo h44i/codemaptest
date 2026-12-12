@@ -11,7 +11,7 @@ import { mountSplitter } from '../../codemap/static/splitter.mjs';
 
 const narrowViewport = matchMedia('(max-width: 60rem)');
 
-const VIEWS = ['overview', 'graph', 'flow'];
+const VIEWS = ['overview', 'route', 'graph', 'flow'];
 
 // A page without a chosen file opens on the overview; a link to a file opens the code.
 function currentCenter() {

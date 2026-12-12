@@ -89,11 +89,44 @@ class GraphOverviewTest(unittest.TestCase):
         })
         groups = {group["name"]: group["paths"] for group in overview["groups"]}
         self.assertEqual(groups["Запуск"], ["pkg/__main__.py"])
-        self.assertEqual(groups["Работа"], ["pkg/analysis.py", "pkg/report.py"])
-        # a file the model forgot to place and the tests get groups of their own
-        self.assertEqual(groups["Остальные файлы"], ["pkg/errors.py"])
+        # a file the model forgot to place joins the block it is linked with; tests get a group of their own
+        self.assertEqual(groups["Работа"], ["pkg/analysis.py", "pkg/report.py", "pkg/errors.py"])
+        self.assertNotIn("Остальные файлы", groups)
         self.assertEqual(groups["Тесты"], ["tests/test_analysis.py"])
         self.assertEqual(overview["reading_order"], ["pkg/__main__.py", "pkg/analysis.py"])
+
+    def test_large_project_gets_a_longer_answer_and_files_beyond_the_limit_join_the_blocks(self):
+        sha = "7" * 40
+        files = [repository.SourceFile(f"pkg/m{number:03}.py", "X = 1\n") for number in range(170)]
+        files.append(repository.SourceFile("scripts/lonely.py", "X = 1\n"))
+        storage.save_snapshot(self.database, "fixture/large", sha, files)
+        answer = {"files": [], "reading_order": [], "groups": [{"name": "Ядро", "description": "Всё.", "files": [0, 1]}]}
+        payloads = []
+
+        def reply(request, **options):
+            payloads.append((json.loads(request.data), options))
+            return completion(answer)
+
+        self.transport.side_effect = reply
+        data = self.client.get("/map/graph-overview", params={"repository": "fixture/large", "sha": sha}).json()
+        payload, options = payloads[0]
+        self.assertEqual(payload["max_tokens"], 7750)
+        self.assertEqual(options["timeout"], 300)
+        groups = {group["name"]: group["paths"] for group in data["overview"]["groups"]}
+        self.assertEqual(len(groups["Ядро"]), 170)  # also the files the model never saw: they share the folder
+        self.assertEqual(groups["Остальные файлы"], ["scripts/lonely.py"])  # nothing says where it belongs
+
+    def test_a_block_that_is_too_large_is_split_by_folder(self):
+        sha = "8" * 40
+        folders = {"pkg/core": 25, "pkg/compat": 12, "pkg/extra": 2}
+        files = [repository.SourceFile(f"{folder}/m{number}.py", "X = 1\n")
+                 for folder, count in folders.items() for number in range(count)]
+        storage.save_snapshot(self.database, "fixture/split", sha, files)
+        answer = {"files": [], "reading_order": [], "groups": [{"name": "Всё", "description": "Всё.", "files": list(range(39))}]}
+        self.transport.side_effect = lambda *_, **__: completion(answer)
+        data = self.client.get("/map/graph-overview", params={"repository": "fixture/split", "sha": sha}).json()
+        sizes = {group["name"]: len(group["paths"]) for group in data["overview"]["groups"]}
+        self.assertEqual(sizes, {"Всё": 2, "Всё · compat": 12, "Всё · core": 25})
 
     def test_graph_carries_the_saved_reading_so_it_is_drawn_complete_at_once(self):
         graph = self.client.get("/map/import-graph", params=SNAPSHOT).json()
@@ -103,6 +136,18 @@ class GraphOverviewTest(unittest.TestCase):
         self.transport.reset_mock()
         graph = self.client.get("/map/import-graph", params=SNAPSHOT).json()
         self.assertEqual(graph["overview"]["files"][0]["name"], "Запуск из консоли")
+        self.transport.assert_not_called()
+
+    def test_a_reading_of_an_older_version_is_made_again_and_kept_when_the_ai_does_not_answer(self):
+        old = {"files": [], "groups": [{"name": "Старый", "description": "Старое.", "paths": []}], "reading_order": []}
+        storage.save_graph_overview(self.database, **SNAPSHOT, overview=json.dumps(old))
+        self.assertIsNone(self.client.get("/map/import-graph", params=SNAPSHOT).json()["overview"])
+        self.transport.side_effect = OSError("offline")
+        self.assertEqual(self.get().json()["overview"]["groups"][0]["name"], "Старый")
+        self.transport.side_effect = lambda *_, **__: completion(OVERVIEW)
+        self.assertEqual(self.get().json()["overview"]["groups"][0]["name"], "Запуск")
+        self.transport.reset_mock()
+        self.assertEqual(self.get().json()["overview"]["groups"][0]["name"], "Запуск")
         self.transport.assert_not_called()
 
     def test_workspace_gives_the_address_the_page_waits_on_before_it_opens_a_project(self):

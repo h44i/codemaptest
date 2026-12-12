@@ -12,6 +12,8 @@ from urllib.request import Request, urlopen
 
 DEFAULT_URL = "https://mcp.deepwiki.com/mcp"
 TOOL = "ask_wiki_question"
+GITHUB_API = "https://api.github.com/repos/"
+NOT_INDEXED = "Repository not found"
 PROTOCOL_VERSION = "2025-03-26"
 REPOSITORY = re.compile(r"^[\w.-]+/[\w.-]+$")
 SEARCH_LINK = re.compile(r"https://deepwiki\.com/search/\S+")
@@ -84,25 +86,50 @@ def clean(text: str) -> tuple[str, str | None]:
     return text.strip(), link.group(0).rstrip(".,)") if link else None
 
 
+def canonical_name(repository: str, timeout: float = 10) -> str:
+    """Имя репозитория с регистром, как на GitHub: GitHub регистр не различает, а DeepWiki различает."""
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "codemap"}
+    try:
+        with urlopen(Request(GITHUB_API + repository, headers=headers), timeout=timeout) as response:
+            name = json.load(response).get("full_name")
+    except (OSError, ValueError, AttributeError):
+        return repository
+    return name if isinstance(name, str) and name.lower() == repository.lower() else repository
+
+
 def ask(repository: str, question: str, timeout: float = 120) -> Answer:
     if not REPOSITORY.match(repository):
         raise DeepWikiUnavailable("Имя репозитория должно быть в формате владелец/репозиторий.")
     url = server_url()
-    arguments = {"repoName": repository, "question": question}
     _, session = post(url, {
         "jsonrpc": "2.0", "id": 1, "method": "initialize",
         "params": {"protocolVersion": PROTOCOL_VERSION, "capabilities": {},
                    "clientInfo": {"name": "codemap", "version": "1.0"}},
     }, timeout, None)
     post(url, {"jsonrpc": "2.0", "method": "notifications/initialized"}, timeout, session)
-    body, _ = post(url, {
-        "jsonrpc": "2.0", "id": 2, "method": "tools/call",
-        "params": {"name": TOOL, "arguments": arguments},
-    }, timeout, session)
-    result = reply(body, 2)
-    text = "\n".join(
-        part.get("text", "") for part in result.get("content", []) if isinstance(part, dict) and part.get("type") == "text"
-    ).strip()
+
+    def call(name: str, request_id: int) -> tuple[dict, dict, str]:
+        arguments = {"repoName": name, "question": question}
+        body, _ = post(url, {
+            "jsonrpc": "2.0", "id": request_id, "method": "tools/call",
+            "params": {"name": TOOL, "arguments": arguments},
+        }, timeout, session)
+        result = reply(body, request_id)
+        text = "\n".join(
+            part.get("text", "") for part in result.get("content", []) if isinstance(part, dict) and part.get("type") == "text"
+        ).strip()
+        return arguments, result, text
+
+    arguments, result, text = call(repository, 2)
+    if result.get("isError") and NOT_INDEXED in text:
+        name = canonical_name(repository)
+        if name != repository:
+            arguments, result, text = call(name, 3)
+        if result.get("isError") and NOT_INDEXED in text:
+            raise DeepWikiUnavailable(
+                f"DeepWiki ещё не проиндексировал этот репозиторий. Откройте https://deepwiki.com/{name}, "
+                "нажмите Index Repository и повторите вопрос через несколько минут."
+            )
     if result.get("isError") or not text:
         raise DeepWikiUnavailable(text or "DeepWiki не вернул ответ на этот вопрос.")
     answer, link = clean(text)

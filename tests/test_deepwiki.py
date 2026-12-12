@@ -1,6 +1,7 @@
 import json
 import os
 import unittest
+from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -61,8 +62,41 @@ class DeepWikiClientTest(unittest.TestCase):
         post.assert_not_called()
 
 
+class DeepWikiNotIndexedTest(unittest.TestCase):
+    """DeepWiki различает регистр имени, а CodeMap хранит имя строчными буквами."""
+
+    def ask(self, indexed):
+        names = []
+
+        def post(url, payload, timeout, session=None):
+            if payload.get("method") != "tools/call":
+                return "{}", "session"
+            name = payload["params"]["arguments"]["repoName"]
+            names.append(name)
+            found = name == indexed
+            text = "Ответ" if found else f"Error processing question: Repository not found. Requested repos: {name}"
+            result = {"content": [{"type": "text", "text": text}], "isError": not found}
+            return json.dumps({"jsonrpc": "2.0", "id": payload["id"], "result": result}), None
+
+        github = BytesIO(json.dumps({"full_name": "h44i/File_Analyzer"}).encode())
+        with patch("codemap.deepwiki.post", side_effect=post), patch("codemap.deepwiki.urlopen", return_value=github):
+            return deepwiki.ask("h44i/file_analyzer", "Где вход?"), names
+
+    def test_retries_with_the_name_as_written_on_github(self):
+        answer, names = self.ask("h44i/File_Analyzer")
+        self.assertEqual(answer.text, "Ответ")
+        self.assertEqual(names, ["h44i/file_analyzer", "h44i/File_Analyzer"])
+        self.assertEqual(answer.arguments["repoName"], "h44i/File_Analyzer")
+
+    def test_explains_how_to_index_a_repository_deepwiki_does_not_have(self):
+        with self.assertRaises(deepwiki.DeepWikiUnavailable) as raised:
+            self.ask(None)
+        self.assertIn("https://deepwiki.com/h44i/File_Analyzer,", str(raised.exception))
+
+
 class DeepWikiEndpointTest(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.dict(os.environ, {"CODEMAP_PLANNING": "0"}))  # no model call before DeepWiki
         self.database = Path(self.enterContext(TemporaryDirectory())) / "wiki.sqlite3"
         self.client = self.enterContext(TestClient(create_app(self.database)))
         self.snapshot = {"repository": "fixture/wiki", "sha": "b" * 40}

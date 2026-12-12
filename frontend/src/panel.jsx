@@ -16,6 +16,12 @@ function InlineCode({ text }) {
   return text.split(/`([^`\n]+)`/).map((part, index) => (index % 2 === 0 ? part : <code key={index}>{part}</code>));
 }
 
+// Адрес DeepWiki в тексте ошибки становится ссылкой: по нему репозиторий ставят на индексацию.
+function ErrorText({ text }) {
+  return text.split(/(https:\/\/deepwiki\.com\/[\w./-]+)/).map((part, index) => (index % 2 === 0 ? part
+    : <a key={index} href={part} target="_blank" rel="noopener noreferrer">{part}</a>));
+}
+
 // Ответ внешнего MCP-сервера DeepWiki: он не проверен по снимку, поэтому подписан и вынесен отдельно от своих ответов.
 function WikiEntries({ entries }) {
   return entries.map(({ question, answer, url, call }, index) => (
@@ -143,7 +149,7 @@ function Questions({ snapshot, urls, active, openSource }) {
         </div>
       </div>
       <p className="loading question-status" role="status">{wikiPending ? 'Спрашиваем DeepWiki через MCP…' : stages[stage]}</p>
-      {error && <p className="error question-error" role="alert">{error}</p>}
+      {error && <p className="error question-error" role="alert"><ErrorText text={error} /></p>}
     </form>
   </div>;
 }

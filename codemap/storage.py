@@ -394,6 +394,20 @@ def snapshot_python_files(database: Path, repository: str, sha: str) -> list[Sou
             """)]
 
 
+def snapshot_readme(database: Path, repository: str, sha: str) -> str:
+    """Текст README из корня снимка или пустая строка."""
+    with closing(connect(database)) as connection, connection:
+        connection.execute("BEGIN")
+        require_snapshot(connection, repository, sha)
+        row = connection.execute("""
+            SELECT source FROM source_file
+            WHERE snapshot_id = 1 AND instr(path, '/') = 0
+              AND (lower(path) = 'readme' OR lower(path) GLOB 'readme.*')
+            ORDER BY path
+            """).fetchone()
+        return row[0] if row else ""
+
+
 def app_setting(database: Path, name: str) -> str | None:
     with closing(connect(database)) as connection, connection:
         row = connection.execute("SELECT value FROM app_setting WHERE name = ?", (name,)).fetchone()

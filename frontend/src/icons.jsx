@@ -21,6 +21,7 @@ export function Icon({ name, className = '' }) {
     {name === 'panel' && <rect x="2" y="3" width="12" height="10" rx="1.5" />}
     {name === 'help' && <circle cx="8" cy="8" r="6" />}
     {name === 'copy' && <rect x="5.75" y="5.75" width="7.75" height="7.75" rx="1.5" />}
+    {name === 'contrast' && <><circle cx="8" cy="8" r="5.5" /><path d="M8 2.5a5.5 5.5 0 0 1 0 11Z" fill="currentColor" /></>}
     <path d={paths[name]} />
   </svg>;
 }

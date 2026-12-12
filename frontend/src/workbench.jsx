@@ -5,6 +5,7 @@ import { isMarkdown, markdownAnchor, MarkdownPreview } from './markdown.jsx';
 import { mountSplitter } from '../../codemap/static/splitter.mjs';
 import { ExecutionFlow } from './flow.jsx';
 import { Overview } from './overview.jsx';
+import { ProjectRoute } from './route.jsx';
 import { roleMap } from './repo-map.js';
 import { getPlace, subscribePlace, togglePlace } from '../../codemap/static/inspector-place.mjs';
 import { ROLES } from '../../codemap/static/dependency-layers.mjs';
@@ -134,8 +135,9 @@ function ImportGraph({ active, urls, graph, retryGraph, openFile }) {
       <input id="graph-query" name="graph-query" type="search" placeholder="Поиск…" autoComplete="off" />
       <div className="graph-layout" role="group" aria-label="Как показать файлы">
         <button className="command" type="button" data-layout="scheme" aria-pressed="true" title="Слои: сверху файлы, которые подключают другие, внизу — на что все опираются. Линии с прямыми углами, номера на углах блоков. Блоки можно двигать, линии перестроятся">Схема</button>
-        <button className="command" type="button" data-layout="free" aria-pressed="false" title="Файлы собраны в группы по смыслу (их определяет ИИ, без него — по папкам). Номера те же, что в схеме. Блоки можно двигать, расположение запоминается">Свободно</button>
+        <button className="command" type="button" data-layout="free" aria-pressed="false" title="Карта блоков: файлы собраны в логические части проекта (их определяет ИИ, без него — по папкам). Нажмите на блок, чтобы узнать о нём; нажмите дважды, чтобы раскрыть">Свободно</button>
       </div>
+      <button className="command graph-blocks" type="button" title="Раскрыть или свернуть все блоки карты" hidden>Развернуть всё</button>
       <button className="command graph-order" type="button" aria-pressed="true" title="Номера показывают, в каком порядке удобно читать файлы: сверху вниз">Номера</button>      <details className="graph-more">
         <summary className="command" title="Выбрать файл из списка">Файлы</summary>
         <div className="graph-more-panel">
@@ -162,6 +164,7 @@ function ImportGraph({ active, urls, graph, retryGraph, openFile }) {
         <div id="graph-help-panel" className="graph-help-panel" hidden={!helpOpen}>
           <p>{data?.edges.length ? 'Стрелки ведут к импортируемым файлам. Размер узла показывает его связанность по PageRank.' : 'В снимке нет внутренних импортов.'}</p>
           <p>Нажмите на файл, чтобы увидеть, с чем он связан. Нажмите на стрелку — покажем код, которым два файла соединены.</p>
+          <p>В «Свободно» нажмите на блок, чтобы раскрыть его; кнопка «Свернуть» на рамке или двойной клик по ней сворачивают обратно. Толщина стрелки между блоками показывает число импортов. Пока блоки свёрнуты, видны только главные связи: остальные появляются при наведении на блок.</p>
           <p>Блоки можно двигать в любом режиме: у «Схемы» и «Свободно» своё расположение, и каждое запоминается. Названия блоков, роли файлов и группы в «Свободно» определяет ИИ по коду, а не по тому, сколько файлов импортируют модуль. Кнопка со стрелкой возвращает блоки текущего режима на исходные места.</p>
           <div className="graph-key-slot" />
         </div>
@@ -177,8 +180,8 @@ function ImportGraph({ active, urls, graph, retryGraph, openFile }) {
   </div>;
 }
 
-export const centerModes = ['overview', 'code', 'graph', 'flow'];
-const centerLabels = { overview: 'Обзор', code: 'Код', graph: 'Граф', flow: 'Ход выполнения' };
+export const centerModes = ['overview', 'route', 'code', 'graph', 'flow'];
+const centerLabels = { overview: 'Обзор', route: 'Маршрут', code: 'Код', graph: 'Граф', flow: 'Ход выполнения' };
 
 export function Workbench({ view, snapshot, center, selectCenter, openFile, showTree, source, error }) {
   const tree = useRef(null);
@@ -247,6 +250,7 @@ export function Workbench({ view, snapshot, center, selectCenter, openFile, show
       </header>
       <Overview active={center === 'overview'} {...{ snapshot, urls: view.urls, graph: graph.data, roles, selectCenter, openFile }}
         paths={view.snapshot.paths} />
+      <ProjectRoute active={center === 'route'} {...{ snapshot, urls: view.urls, openFile, selectCenter }} />
       <div id="code-content" role="tabpanel" aria-labelledby="code-mode-tab" className="center-code" hidden={center !== 'code'}>
         <FileView active={center === 'code'} selected={view.selected} paths={view.snapshot.paths} index={view.urls.index}
           {...{ snapshot, openFile, showTree, source }} />

@@ -71,19 +71,14 @@ export function Overview({ active, snapshot, urls, graph, roles, paths, selectCe
           : 'Разбираем структуру проекта…'}</p>
       </header>
 
-      <ul className="overview-stats" aria-label="Размер проекта">
-        <li><strong>{stats.files}</strong><span>{plural(stats.files, 'файл', 'файла', 'файлов')} в проекте</span></li>
-        <li><strong>{stats.modules}</strong><span>{plural(stats.modules, 'модуль', 'модуля', 'модулей')} кода</span></li>
-        <li><strong>{stats.tests}</strong><span>{plural(stats.tests, 'файл', 'файла', 'файлов')} с тестами</span></li>
-      </ul>
-
       <div className="overview-grid">
         <section className="overview-start" aria-labelledby="overview-start-title">
           <h3 id="overview-start-title" className="overview-eyebrow">С чего начать</h3>
           <p className="overview-start-title">{start.title}</p>
           <p>{start.text}</p>
           <div className="overview-actions">
-            {start.kind === 'run' && <button className="command overview-primary" type="button" onClick={() => selectCenter('flow')}>Смотреть ход выполнения</button>}
+            {stats.modules > 0 && <button className="command overview-primary" type="button" onClick={() => selectCenter('route')}>Пройти маршрут по проекту</button>}
+            {start.kind === 'run' && <button className="command" type="button" onClick={() => selectCenter('flow')}>Смотреть ход выполнения</button>}
             {start.url && <button className="command" type="button" onClick={() => openFile(start.url)}>Открыть {baseName(start.path)}</button>}
             {start.kind !== 'run' && stats.modules > 0 && <button className="command" type="button" onClick={() => selectCenter('graph')}>Открыть граф</button>}
           </div>

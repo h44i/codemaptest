@@ -48,6 +48,37 @@
   }
 }
 
+/* Графит: нейтральный и более глубокий вариант тёмной темы. Роли, синтаксис и тени берутся из тёмной. */
+:root[data-theme='dark'][data-palette='graphite'] {
+  --toolbar: #1b1e1f;
+  --sidebar: #181a1b;
+  --source: #141617;
+  --surface: #1a1c1d;
+  --ink: #dcd8d1;
+  --muted: #bdb7ae;
+  --line: #3a3e3c;
+  --guide: #313537;
+  --control-line: #686e69;
+  --hover: #222628;
+  --pressed: #2b3032;
+  --selected: #24372e;
+  --selected-hover: #2b4237;
+  --selected-ink: #c0e5cb;
+}
+
+/* Главная кнопка в графите тёмная, а не светлая. */
+:root[data-theme='dark'][data-palette='graphite'] :is(.import-button, .overview-primary) {
+  border-color: var(--control-line) !important;
+  color: var(--ink);
+  background: #25261f;
+}
+
+:root[data-theme='dark'][data-palette='graphite'] :is(.import-button:not(:disabled, [aria-disabled='true']), .overview-primary):is(:hover, :active) {
+  color: var(--ink);
+  background: var(--pressed);
+  opacity: 1;
+}
+
 .theme-toggle {
   min-width: var(--command-height);
   padding-inline: 0;

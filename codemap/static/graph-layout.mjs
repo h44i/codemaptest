@@ -1,64 +1,10 @@
-// Pure helpers of the import graph: where blocks stand in the free view, the number badge and arrow hit-testing.
+// Pure helpers of the import graph: folder names, the number badge, arrow hit-testing and arrows with right angles.
 // They know nothing about the page, so they can be tested without a browser.
-
-const CELL_WIDTH = 232;
-const CELL_HEIGHT = 96;
-const GROUP_GAP = 90;
-const GROUP_TITLE = 44;
-
-export const folderOf = (path) => path.split('/').slice(0, -1).join('/');
 
 export function folderLabel(folder) {
   if (!folder) return 'корень проекта';
   const parts = folder.split('/');
   return parts.length > 2 ? `…/${parts.slice(-2).join('/')}` : folder;
-}
-
-// Blocks of the free view: files are grouped by folder, every folder is a tidy grid,
-// and inside a folder files follow the same top-down order as the numbers of the layered view.
-// Nothing here is random: the same project always gives the same picture.
-// By default a group is a folder; `groupOf` may name another group of a file (for example one chosen by the AI) and `labelOf` its caption.
-export function groupedPositions(paths, layers, isTest = () => false, numbers = new Map(), { groupOf = folderOf, labelOf = folderLabel } = {}) {
-  const rank = new Map(layers.flat().map((path, index) => [path, index]));
-  // Files with a reading number come first, in that order; the rest follow the order of the layers.
-  const rankOf = (path) => (numbers.has(path) ? numbers.get(path) : 1000 + (rank.get(path) ?? Number.MAX_SAFE_INTEGER / 2));
-  const byFolder = new Map();
-  for (const path of paths) {
-    const folder = groupOf(path);
-    if (!byFolder.has(folder)) byFolder.set(folder, []);
-    byFolder.get(folder).push(path);
-  }
-  const groups = [...byFolder].map(([folder, members]) => {
-    members.sort((a, b) => rankOf(a) - rankOf(b) || a.localeCompare(b));
-    const columns = Math.min(7, Math.max(1, Math.ceil(Math.sqrt(members.length * 1.6))));
-    const rows = Math.ceil(members.length / columns);
-    return {
-      folder, paths: members, columns, rows,
-      width: columns * CELL_WIDTH, height: rows * CELL_HEIGHT + GROUP_TITLE,
-      testsOnly: members.every(isTest), first: rankOf(members[0]),
-    };
-  });
-  // Code goes first, folders that hold only tests go last; otherwise the order of reading decides.
-  groups.sort((a, b) => Number(a.testsOnly) - Number(b.testsOnly) || a.first - b.first || a.folder.localeCompare(b.folder));
-
-  const area = groups.reduce((sum, { width, height }) => sum + (width + GROUP_GAP) * (height + GROUP_GAP), 0);
-  const lineWidth = Math.max(...groups.map(({ width }) => width), Math.sqrt(area) * 1.5);
-  const positions = new Map();
-  let x = 0;
-  let y = 0;
-  let lineHeight = 0;
-  for (const group of groups) {
-    if (x > 0 && x + group.width > lineWidth) { x = 0; y += lineHeight + GROUP_GAP; lineHeight = 0; }
-    group.paths.forEach((path, index) => {
-      positions.set(path, {
-        x: x + (index % group.columns) * CELL_WIDTH + CELL_WIDTH / 2,
-        y: y + GROUP_TITLE + Math.floor(index / group.columns) * CELL_HEIGHT + CELL_HEIGHT / 2,
-      });
-    });
-    x += group.width + GROUP_GAP;
-    lineHeight = Math.max(lineHeight, group.height);
-  }
-  return { positions, groups: groups.map(({ folder, paths: members }) => ({ folder, label: labelOf(folder), paths: members })) };
 }
 
 // Round badge with the reading number, drawn in a corner of a block.

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { dependencyLayers, layoutNumbers, readingOrder } from '../../codemap/static/dependency-layers.mjs';
-import { badgeImage, bendsAsSegments, clonePositions, distanceToPolyline, folderLabel, groupedPositions, positionOf, routeEdges } from '../../codemap/static/graph-layout.mjs';
+import { badgeImage, bendsAsSegments, clonePositions, distanceToPolyline, folderLabel, positionOf, routeEdges } from '../../codemap/static/graph-layout.mjs';
 
 const edge = (source, target, line = 1) => ({ source, target, lines: [line], names: ['x'], uses: [] });
 const paths = [
@@ -19,39 +19,7 @@ const edges = [
 ];
 const isTest = (path) => path.startsWith('tests/');
 
-test('the free view groups files by folder, code first and tests last', () => {
-  const layers = dependencyLayers(paths, edges);
-  const numbers = layoutNumbers(readingOrder(paths, edges), layers);
-  const { groups, positions } = groupedPositions(paths, layers, isTest, numbers);
-  assert.deepEqual(groups.map((group) => group.folder), ['src/app', 'tests']);
-  assert.equal(positions.size, paths.length);
-  // numbered files come first and in their order; the file nobody uses goes after them
-  const code = groups[0].paths;
-  assert.equal(code.at(-1), 'src/app/__init__.py');
-  const order = code.filter((path) => numbers.has(path)).map((path) => numbers.get(path));
-  assert.deepEqual(order, [...order].sort((a, b) => a - b));
-});
-
-test('the free view is repeatable and blocks never overlap', () => {
-  const layers = dependencyLayers(paths, edges);
-  const first = groupedPositions(paths, layers, isTest);
-  const second = groupedPositions([...paths].reverse(), layers, isTest);
-  assert.deepEqual([...first.positions].sort(), [...second.positions].sort());
-  const points = [...first.positions.values()];
-  for (let a = 0; a < points.length; a += 1) {
-    for (let b = a + 1; b < points.length; b += 1) {
-      const apart = Math.abs(points[a].x - points[b].x) >= 232 || Math.abs(points[a].y - points[b].y) >= 96;
-      assert.ok(apart, `blocks ${a} and ${b} are too close`);
-    }
-  }
-});
-
-test('one folder gives one group, a large folder grows in columns and rows', () => {
-  const flat = Array.from({ length: 30 }, (_, index) => `pkg/m${index}.py`);
-  const { groups, positions } = groupedPositions(flat, [flat]);
-  assert.equal(groups.length, 1);
-  const columns = new Set([...positions.values()].map(({ x }) => x)).size;
-  assert.ok(columns > 1 && columns <= 7);
+test('folder names of blocks are short', () => {
   assert.equal(folderLabel(''), 'корень проекта');
   assert.equal(folderLabel('a/b/c/d'), '…/c/d');
   assert.equal(folderLabel('src/app'), 'src/app');
