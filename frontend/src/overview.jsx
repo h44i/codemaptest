@@ -3,7 +3,6 @@ import { followLink, requestJson, withQuery } from './api.js';
 import { askAssistant } from './ask.js';
 import { importerCounts, repoStats } from './repo-map.js';
 import { plural, ROLES } from '../../codemap/static/dependency-layers.mjs';
-import { ProjectMap } from './project-map.jsx';
 
 const baseName = (path) => path.split('/').at(-1);
 const count = (value, one, few, many) => `${value} ${plural(value, one, few, many)}`;
@@ -72,8 +71,6 @@ export function Overview({ active, snapshot, urls, graph, roles, paths, selectCe
           {start.url && <button className="command" type="button" onClick={() => openFile(start.url)}>Открыть {baseName(start.path)}</button>}
         </div>
       </section>
-
-      {stats.modules > 0 && <ProjectMap graph={graph} openGraph={() => selectCenter('graph')} />}
 
       {central.length > 0 && <section className="overview-main" aria-labelledby="overview-main-title">
         <h3 id="overview-main-title" className="overview-eyebrow">Главные файлы</h3>

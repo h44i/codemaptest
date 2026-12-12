@@ -1407,31 +1407,10 @@ input:not([type='checkbox']):not([type='radio']):focus-visible, select:focus-vis
 .overview-start p.overview-start-title { font-size: 1rem; font-weight: 600; line-height: 1.35; }
 .overview-start code { font-size: .9em; }
 .overview-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
-.overview-actions .command, .overview-map .command { padding-inline: .625rem; border: 1px solid var(--button-line); }
+.overview-actions .command { padding-inline: .625rem; border: 1px solid var(--button-line); }
 .overview-actions .command:not(.overview-primary) { color: var(--ink); background: var(--surface); }
 .overview-primary { border-color: var(--ink) !important; background: var(--ink); color: var(--surface); font-weight: 600; }
 .overview-primary:is(:hover, :active) { background: var(--ink); color: var(--surface); opacity: .88; }
-/* The map is the one rich thing on the screen; everything around it stays quiet. */
-.overview-map { display: grid; gap: .75rem; padding: 1rem; border: 1px solid var(--line); border-radius: var(--card-radius); background: var(--surface); }
-.overview-map-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
-.overview-map-head p { margin: .25rem 0 0; color: var(--muted); font-size: .8125rem; }
-.overview-map-head .command { flex: none; }
-.overview-map-canvas { position: relative; min-inline-size: 0; }
-.overview-map-canvas > svg { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; overflow: visible; }
-.overview-map-canvas ul { margin: 0; padding: 0; list-style: none; }
-.overview-map-canvas li { position: absolute; }
-.map-wire { fill: none; stroke: var(--control-line); stroke-width: 1.5; stroke-linejoin: round; opacity: .6; }
-.map-wire.is-on { stroke: var(--accent); stroke-width: 2; opacity: 1; }
-.map-wire.is-off { opacity: .2; }
-.map-arrow path { fill: var(--control-line); }
-.map-arrow-on path { fill: var(--accent); }
-.map-block { display: grid; grid-template-rows: auto 1fr auto; gap: .25rem; inline-size: 100%; block-size: 100%; overflow: hidden; padding: .5rem .625rem; border: 1px solid var(--line); border-block-start: 3px solid var(--c, var(--role-alone)); border-radius: var(--card-radius); background: var(--surface); color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
-.map-block:hover { border-color: var(--control-line); border-block-start-color: var(--c, var(--role-alone)); background: var(--hover); }
-.map-block-head { display: flex; align-items: center; gap: .375rem; min-inline-size: 0; }
-.map-block-head strong { overflow: hidden; font-size: .8125rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.map-number { display: grid; flex: none; place-content: center; inline-size: 1.125rem; block-size: 1.125rem; border-radius: 50%; background: var(--ink); color: var(--surface); font-size: .6875rem; font-weight: 600; font-variant-numeric: tabular-nums; }
-.map-block-text { align-self: start; display: -webkit-box; overflow: hidden; color: var(--muted); font-size: .75rem; line-height: 1.35; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
-.map-block-count { color: var(--muted); font-size: .75rem; }
 .overview-main ul { display: grid; margin: .25rem 0 0; padding: 0; list-style: none; }
 .overview-main li + li { border-block-start: 1px solid var(--line); }
 .overview-file { display: flex; flex-wrap: wrap; align-items: center; gap: 0 .75rem; inline-size: 100%; min-block-size: 2rem; padding: .125rem .375rem; border: 0; text-decoration: none; color: var(--ink); }

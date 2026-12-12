@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  blockCard, blockId, blockLinks, blockRows, blockSize, buildBlocks, bundleEdges, layoutBlocks, mapBoxes, mapWires, projectMap, strongLinks, wrapText,
+  blockCard, blockId, blockLinks, blockRows, blockSize, buildBlocks, bundleEdges, layoutBlocks, strongLinks, wrapText,
 } from '../../codemap/static/block-map.mjs';
 
 const edge = (source, target) => ({ source, target, lines: [1], names: ['x'], uses: [] });
@@ -89,45 +89,4 @@ test('text of a card is wrapped, shortened and safe inside the picture', () => {
   const svg = blockCard({ title: '<A&B>', description: '', paths: ['a/b.py'], number: 1 }, { colors, number: 1, found: 1 });
   assert.ok(svg.includes('&#60;A&#38;B&#62;'));
   assert.ok(svg.includes('1 файл · найдено: 1'));
-});
-
-test('the overview map takes blocks from the AI reading and folders without it', () => {
-  const nodes = paths.map((path) => ({ path }));
-  const plain = projectMap({ nodes, edges });
-  assert.deepEqual(plain.blocks.map((block) => block.title).sort(), ['app', 'core', 'data', 'tests']);
-  assert.equal(plain.rows.flat().length, 4);
-  assert.ok(plain.links.every(({ from }) => from !== 'tests'), 'arrows of the tests are not drawn');
-
-  const read = projectMap({
-    nodes, edges,
-    overview: {
-      files: [], reading_order: ['app/main.py', 'core/engine.py'],
-      groups: [{ name: 'Запуск', description: 'Принимает команды.', paths: ['app/main.py', 'app/cli.py'] }],
-    },
-  });
-  const start = read.byKey.get('ai:Запуск');
-  assert.equal(start.title, 'Запуск');
-  assert.equal(start.description, 'Принимает команды.');
-  assert.equal(start.number, 1);
-});
-
-test('arrows of the overview map never pass under a block', () => {
-  const rows = [['a', 'b'], ['c'], ['d', 'e', 'f']];
-  const size = { width: 760, tile: 120, gap: 36, widest: 272 };
-  const link = (from, to) => ({ id: `${from}${to}`, from, to });
-  const links = [link('a', 'b'), link('a', 'd'), link('b', 'd'), link('a', 'c'), link('e', 'a'), link('d', 'f'), link('c', 'f')];
-  const boxes = [...mapBoxes(rows, size).values()];
-  const inside = (x, y) => boxes.some((box) => x > box.left + .5 && x < box.right - .5 && y > box.top + .5 && y < box.top + size.tile - .5);
-  const wires = mapWires(rows, links, size);
-  assert.equal(wires.length, links.length);
-  for (const { id, points } of wires) {
-    for (let at = 1; at < points.length; at += 1) {
-      const [[x1, y1], [x2, y2]] = [points[at - 1], points[at]];
-      for (let part = 0; part <= 100; part += 1) {
-        const x = x1 + ((x2 - x1) * part) / 100;
-        const y = y1 + ((y2 - y1) * part) / 100;
-        assert.ok(!inside(x, y), `arrow ${id} goes under a block at ${x},${y}`);
-      }
-    }
-  }
 });
