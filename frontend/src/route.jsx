@@ -92,7 +92,7 @@ function Start({ route }) {
     <p className="route-summary"><Prose text={route.summary} /></p>
     <p className="overview-eyebrow">Разберём на примере</p>
     <h3><Prose text={route.question} /></h3>
-    {route.example && <div className="code-block route-code">
+    {route.example && <div className="code-block route-code route-example">
       {route.example.split('\n').map((line, index) => <div key={index} className="code-row"><Code text={line} /></div>)}
     </div>}
     <p className="route-text">Пройдём по коду проекта за {count(route.steps.length, 'шаг', 'шага', 'шагов')}. На каждом: настоящий фрагмент

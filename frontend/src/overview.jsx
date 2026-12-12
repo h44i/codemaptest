@@ -3,16 +3,11 @@ import { followLink, requestJson, withQuery } from './api.js';
 import { askAssistant } from './ask.js';
 import { importerCounts, repoStats } from './repo-map.js';
 import { plural, ROLES } from '../../codemap/static/dependency-layers.mjs';
+import { ProjectMap } from './project-map.jsx';
 
 const baseName = (path) => path.split('/').at(-1);
 const count = (value, one, few, many) => `${value} ${plural(value, one, few, many)}`;
 const QUESTIONS = ['С чего начать читать этот проект?', 'Как запускается программа?', 'Какие файлы здесь самые важные?'];
-const ORDER = ['entry', 'core', 'middle', 'data', 'output', 'config', 'errors', 'helper', 'base', 'test', 'alone'];
-const GROUPS = {
-  entry: 'Запуск', core: 'Основная логика', middle: 'Логика', data: 'Данные', output: 'Вывод и отчёты', config: 'Настройки',
-  errors: 'Ошибки', helper: 'Вспомогательные', base: 'Общие модули', test: 'Тесты', alone: 'Сами по себе',
-};
-
 function useLoaded(active, url, snapshot) {
   const [state, setState] = useState({ data: null, error: '' });
   useEffect(() => {
@@ -51,11 +46,6 @@ export function Overview({ active, snapshot, urls, graph, roles, paths, selectCe
   const flow = useLoaded(active, urls.flow, snapshot);
   const stats = useMemo(() => repoStats(paths, roles), [paths, roles]);
   const importers = useMemo(() => importerCounts(graph), [graph]);
-  const groups = useMemo(() => {
-    const result = new Map(ORDER.map((role) => [role, []]));
-    for (const [path, role] of roles) result.get(role).push(path);
-    return ORDER.map((role) => [role, result.get(role)]).filter(([, list]) => list.length);
-  }, [roles]);
   const start = startText(flow, guide);
   const [owner, name] = snapshot.repository.includes('/') ? snapshot.repository.split('/').slice(-2) : ['', snapshot.repository];
   const central = (guide?.central_modules ?? []).slice(0, 3);
@@ -71,47 +61,34 @@ export function Overview({ active, snapshot, urls, graph, roles, paths, selectCe
           : 'Разбираем структуру проекта…'}</p>
       </header>
 
-      <div className="overview-grid">
-        <section className="overview-start" aria-labelledby="overview-start-title">
+      <section className="overview-start" aria-labelledby="overview-start-title">
+        <div>
           <h3 id="overview-start-title" className="overview-eyebrow">С чего начать</h3>
           <p className="overview-start-title">{start.title}</p>
-          <p>{start.text}</p>
-          <div className="overview-actions">
-            {stats.modules > 0 && <button className="command overview-primary" type="button" onClick={() => selectCenter('route')}>Пройти маршрут по проекту</button>}
-            {start.kind === 'run' && <button className="command" type="button" onClick={() => selectCenter('flow')}>Смотреть ход выполнения</button>}
-            {start.url && <button className="command" type="button" onClick={() => openFile(start.url)}>Открыть {baseName(start.path)}</button>}
-            {start.kind !== 'run' && stats.modules > 0 && <button className="command" type="button" onClick={() => selectCenter('graph')}>Открыть граф</button>}
-          </div>
-        </section>
-
-        <section className="overview-main" aria-labelledby="overview-main-title">
-          <h3 id="overview-main-title" className="overview-eyebrow">Главные файлы</h3>
-          {central.length > 0 ? <ul role="list">
-            {central.map(({ source }) => {
-              const role = roles.get(source.path);
-              const used = importers.get(source.path) ?? 0;
-              return <li key={source.file_url}>
-                <a className="command overview-file" href={source.file_url} onClick={(event) => followLink(event, openFile)}>
-                  <code>{baseName(source.path)}</code>
-                  {role && <span className={`graph-role role-${role}`}>{ROLES[role].title}</span>}
-                  {used > 0 && <span className="overview-used">нужен {count(used, 'файлу', 'файлам', 'файлам')}</span>}
-                </a>
-              </li>;
-            })}
-          </ul> : <p className="overview-muted">Центральных файлов пока нет: в проекте мало связей между модулями.</p>}
-        </section>
-      </div>
-
-      {groups.length > 0 && <section className="overview-layers" aria-labelledby="overview-layers-title">
-        <div className="overview-layers-head">
-          <h3 id="overview-layers-title" className="overview-eyebrow">Как устроен проект</h3>
-          <button className="command" type="button" onClick={() => selectCenter('graph')}>Открыть граф</button>
+          <p className="overview-start-text">{start.text}</p>
         </div>
-        <ul className="overview-groups" role="list">
-          {groups.map(([role, list]) => <li key={role} className={`overview-group role-${role}`}>
-            <strong>{GROUPS[role]}:</strong>{' '}
-            {list.slice(0, 3).map(baseName).join(', ')}{list.length > 3 ? ` и ещё ${list.length - 3}` : ''}
-          </li>)}
+        <div className="overview-actions">
+          {stats.modules > 0 && <button className="command overview-primary" type="button" onClick={() => selectCenter('route')}>Пройти маршрут по проекту</button>}
+          {start.url && <button className="command" type="button" onClick={() => openFile(start.url)}>Открыть {baseName(start.path)}</button>}
+        </div>
+      </section>
+
+      {stats.modules > 0 && <ProjectMap graph={graph} openGraph={() => selectCenter('graph')} />}
+
+      {central.length > 0 && <section className="overview-main" aria-labelledby="overview-main-title">
+        <h3 id="overview-main-title" className="overview-eyebrow">Главные файлы</h3>
+        <ul role="list">
+          {central.map(({ source }) => {
+            const role = roles.get(source.path);
+            const used = importers.get(source.path) ?? 0;
+            return <li key={source.file_url}>
+              <a className="command overview-file" href={source.file_url} onClick={(event) => followLink(event, openFile)}>
+                <code>{baseName(source.path)}</code>
+                {role && <span className={`overview-role role-${role}`}><i className="role-dot" aria-hidden="true" />{ROLES[role].title}</span>}
+                {used > 0 && <span className="overview-used">нужен {count(used, 'файлу', 'файлам', 'файлам')}</span>}
+              </a>
+            </li>;
+          })}
         </ul>
       </section>}
 

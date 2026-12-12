@@ -14,7 +14,7 @@ function graphStyle(canvas) {
       selector: 'node[width]',
       style: {
         shape: 'round-rectangle', width: 'data(width)', height: 'data(height)',
-        label: 'data(label)', color: token('--ink'), 'font-family': token('--mono').split(',')[0].replaceAll("'", ''), 'font-size': 12, 'line-height': 1.25,
+        label: 'data(label)', color: token('--ink'), 'font-family': token('--mono').split(',')[0].replaceAll("'", ''), 'font-size': 13, 'line-height': 1.25,
         'text-valign': 'center', 'text-halign': 'center', 'text-wrap': 'wrap',
         'text-max-width': (node) => node.data('width') - 14, 'min-zoomed-font-size': 6,
         'background-color': token('--selected'), 'border-color': token('--accent'), 'border-width': 1,
@@ -623,7 +623,7 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
   // Where the blocks of "Схема" start: files that import others on top, what everybody relies on below.
   const layerPositions = new Map();
   layers.forEach((layer, row) => {
-    layer.forEach((path, column) => layerPositions.set(path, { x: (column - (layer.length - 1) / 2) * 236, y: row * 108 }));
+    layer.forEach((path, column) => layerPositions.set(path, { x: (column - (layer.length - 1) / 2) * 248, y: row * 108 }));
   });
   const importers = new Map(paths.map((path) => [path, new Set()]));
   for (const { source, target } of edges) importers.get(target).add(source);
@@ -718,7 +718,7 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
           classes: `role-${roleOf(path)}`,
           data: {
             id: path, url: file_url, label: nodeLabel(path),
-            width: 168 + importance * 36, height: 52 + importance * 14,
+            width: 184 + importance * 36, height: 54 + importance * 14,
           },
           position: positionOf(layerPositions, path),
         };

@@ -1,7 +1,8 @@
 // Pure helpers of the block map (the free view of the import graph): which blocks a project has, how they are joined,
 // where they stand and how a closed block looks. They know nothing about the page, so they can be tested without a browser.
 // Nothing here is random: the same project always gives the same picture.
-import { plural } from './dependency-layers.mjs';
+import { dependencyLayers, fileRole, layoutNumbers, plural, readingOrder, ROLES } from './dependency-layers.mjs';
+import { folderLabel } from './graph-layout.mjs';
 
 export const LARGE_PROJECT = 50; // from this many files the free view starts as a map of closed blocks
 export const CARD = { w: 300, h: 156 };
@@ -242,4 +243,117 @@ export function blockCard(block, { colors, number = 0, found = null }) {
   const count = block.paths.length;
   parts.push(text(16, h - 13, `${count} ${plural(count, 'файл', 'файла', 'файлов')}${found === null ? '' : ` · найдено: ${found}`}`, { weight: 700 }));
   return `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" viewBox="0 0 ${w} ${h}">${parts.join('')}</svg>`;
+}
+
+// The map of the overview: the same blocks, numbers and arrows as the free view of the graph, without the files.
+// overview is the reading of the project by the AI; without it blocks are folders and roles come from file names.
+export function projectMap({ nodes, edges, overview = null }) {
+  const paths = nodes.map(({ path }) => path);
+  const importers = new Map(paths.map((path) => [path, new Set()]));
+  const imports = new Map(paths.map((path) => [path, new Set()]));
+  for (const { source, target } of edges) {
+    importers.get(target)?.add(source);
+    imports.get(source)?.add(target);
+  }
+  const roles = new Map(paths.map((path) => [path, fileRole(path, importers.get(path).size, imports.get(path).size)]));
+  for (const { path, role } of overview?.files ?? []) {
+    if (ROLES[role] && roles.has(path) && roles.get(path) !== 'test') roles.set(path, role);
+  }
+  const groups = new Map();
+  const about = new Map();
+  for (const group of overview?.groups ?? []) {
+    about.set(`ai:${group.name}`, group.description);
+    for (const path of group.paths) if (roles.has(path)) groups.set(path, `ai:${group.name}`);
+  }
+  const groupOf = (path) => groups.get(path) ?? path.split('/').slice(0, -1).join('/');
+  const known = (overview?.reading_order ?? []).filter((path) => roles.has(path));
+  const order = known.length > 1 ? known : readingOrder(paths, edges);
+  const blocks = buildBlocks(paths, edges, {
+    groupOf,
+    labelOf: (key) => (key.startsWith('ai:') ? key.slice(3) : folderLabel(key)),
+    descriptionOf: (key) => about.get(key) ?? '',
+    roleOf: (path) => roles.get(path),
+    numbers: order.length > 1 ? layoutNumbers(order, dependencyLayers(paths, edges)) : new Map(),
+  });
+  const byKey = new Map(blocks.map((block) => [block.key, block]));
+  const all = blockLinks(edges, groupOf);
+  const strong = strongLinks(all, (key) => byKey.get(key).testsOnly);
+  return { blocks, byKey, links: all.filter(({ id }) => strong.has(id)), rows: blockRows(blocks, all) };
+}
+
+// Where the blocks of the overview map stand: every row shares the width equally.
+export function mapBoxes(rows, { width, tile, gap, widest }) {
+  const boxes = new Map();
+  rows.forEach((row, line) => row.forEach((key, column) => {
+    const cell = width / row.length;
+    const half = Math.max(0, Math.min(cell - 16, widest)) / 2;
+    const centre = (column + .5) * cell;
+    boxes.set(key, { line, column, centre, left: centre - half, right: centre + half, top: line * (tile + gap) });
+  }));
+  return boxes;
+}
+
+// The arrows of that map as broken lines that end on the edge of a block and never pass under one.
+export function mapWires(rows, links, size) {
+  const { width, tile, gap } = size;
+  const boxes = mapBoxes(rows, size);
+  const sidesOf = (a, b) => {
+    if (a.line !== b.line) return a.line < b.line ? ['bottom', 'top'] : ['top', 'bottom'];
+    if (Math.abs(a.column - b.column) === 1) return ['side', 'side'];
+    return a.line ? ['top', 'top'] : ['bottom', 'bottom'];
+  };
+  const drawn = links.filter(({ from, to }) => boxes.has(from) && boxes.has(to))
+    .map((link) => ({ ...link, a: boxes.get(link.from), b: boxes.get(link.to) }));
+
+  // Arrows that meet one side of a block are spread along it, in the order of their other ends.
+  const ports = new Map();
+  const port = (key, side, id, towards) => {
+    const name = JSON.stringify([key, side]);
+    ports.set(name, [...(ports.get(name) ?? []), { id, towards }]);
+  };
+  for (const link of drawn) {
+    const [leave, enter] = sidesOf(link.a, link.b);
+    port(link.from, leave, link.id, link.b.centre);
+    port(link.to, enter, link.id, link.a.centre);
+  }
+  const portX = (key, side, id) => {
+    const list = ports.get(JSON.stringify([key, side])).sort((a, b) => a.towards - b.towards || byName(a.id, b.id));
+    return boxes.get(key).centre + (list.findIndex((item) => item.id === id) - (list.length - 1) / 2) * 22;
+  };
+
+  // A place in the rows between two blocks where a vertical line meets no block.
+  const corridor = (low, high, wanted) => {
+    const taken = [...boxes.values()].filter((box) => box.line > low && box.line < high)
+      .map((box) => [box.left - 6, box.right + 6]).sort((a, b) => a[0] - b[0]);
+    const free = [];
+    let from = 0;
+    for (const [left, right] of taken) {
+      if (left >= from) free.push([from, left]);
+      from = Math.max(from, right);
+    }
+    if (width >= from) free.push([from, width]);
+    const near = free.map(([left, right]) => Math.min(Math.max(wanted, left), right));
+    return near.sort((a, b) => Math.abs(a - wanted) - Math.abs(b - wanted))[0] ?? 0;
+  };
+
+  return drawn.map(({ id, from, to, a, b }) => {
+    const [leave, enter] = sidesOf(a, b);
+    if (leave === 'side') {
+      const y = a.top + tile / 2;
+      const right = a.column < b.column;
+      return { id, from, to, points: [[right ? a.right : a.left, y], [right ? b.left : b.right, y]] };
+    }
+    const x1 = portX(from, leave, id);
+    const x2 = portX(to, enter, id);
+    const y1 = a.top + (leave === 'bottom' ? tile : 0);
+    const y2 = b.top + (enter === 'bottom' ? tile : 0);
+    if (a.line === b.line) {
+      const y = y1 + (leave === 'bottom' ? gap : -gap) / 2;
+      return { id, from, to, points: [[x1, y1], [x1, y], [x2, y], [x2, y2]] };
+    }
+    if (Math.abs(a.line - b.line) === 1) return { id, from, to, points: [[x1, y1], [x2, y2]] };
+    const step = b.line > a.line ? gap : -gap;
+    const x = corridor(Math.min(a.line, b.line), Math.max(a.line, b.line), (x1 + x2) / 2);
+    return { id, from, to, points: [[x1, y1], [x, y1 + step], [x, y2 - step], [x2, y2]] };
+  });
 }

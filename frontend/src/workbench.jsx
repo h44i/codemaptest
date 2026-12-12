@@ -154,7 +154,7 @@ function ImportGraph({ active, urls, graph, retryGraph, openFile }) {
       <button className="command graph-inspector" type="button" onClick={togglePlace}
         title={place === 'right' ? 'Инспектор сейчас в правой панели. Нажмите, чтобы вернуть его вниз' : 'Инспектор сейчас под графом. Нажмите, чтобы перенести его в правую панель'}
         aria-label={`Инспектор: ${place === 'right' ? 'в правой панели' : 'снизу'}. ${place === 'right' ? 'Вернуть вниз' : 'Перенести в правую панель'}`}>
-        <span>Инспектор</span><InspectorIcon place={place} />
+        <InspectorIcon place={place} />
       </button>
       <div className="graph-help" ref={help} onKeyDown={(event) => {
         if (event.key === 'Escape' && helpOpen) { event.stopPropagation(); setHelpOpen(false); event.currentTarget.querySelector('button').focus(); }
