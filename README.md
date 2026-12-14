@@ -167,8 +167,12 @@ npm test --prefix frontend
 
 Документы аналитика и тестировщика составлены с помощью агента Claude Code.
 
-Свой скилл: [codemap-citation-check](.agents/skills/codemap-citation-check/SKILL.md) проверяет, что ссылка на строки подтверждает утверждение в ответе. Субагенты в `.codex/agents` взяты из проекта VoltAgent awesome-codex-subagents (лицензия MIT).
+Свой скилл: [codemap-citation-check](.agents/skills/codemap-citation-check/SKILL.md) проверяет, что ссылка на строки подтверждает утверждение в ответе. Пример применения: [docs/citation-check.md](docs/citation-check.md). Субагенты в `.codex/agents` взяты из проекта VoltAgent awesome-codex-subagents (лицензия MIT).
 
 ## Сторонние MCP
 
 В проекте подключены DeepWiki и Microsoft Learn (`.vscode/mcp.json`). Как воспроизвести, скриншот вызова и результат сравнения: [docs/mcp.md](docs/mcp.md).
+
+Вызов DeepWiki из CodeMap: ответ и блок «Как вызван MCP» с сервером, инструментом и аргументами.
+
+<img src="docs/mcp-deepwiki.png" alt="Ответ DeepWiki на вопрос о проверке формата версии и аргументы вызова ask_wiki_question" width="384">
