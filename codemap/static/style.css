@@ -1261,7 +1261,7 @@ input:not([type='checkbox']):not([type='radio']):focus-visible, select:focus-vis
 .center-graph .graph-frame { grid-row: 3; grid-column: 1; }
 .center-graph .graph-feedback { grid-row: 2 / 4; align-self: start; }
 
-.graph-controls > input[type='search'] { flex: 1 1 8rem; max-inline-size: 14rem; }
+.graph-controls > input[type='search'] { flex: 1 1 8rem; max-inline-size: 12.5rem; background: var(--surface); }
 .graph-order[aria-pressed='true'] { background: var(--selected); border-color: var(--accent); color: var(--selected-ink, var(--ink)); font-weight: 600; }
 .graph-order[hidden] { display: none; }
 
@@ -1386,7 +1386,7 @@ input:not([type='checkbox']):not([type='radio']):focus-visible, select:focus-vis
 .role-dot { display: inline-block; inline-size: .5625rem; block-size: .5625rem; border-radius: 50%; background: var(--c, var(--role-alone)); flex: none; }
 .tree-row .role-dot { grid-column: 2; justify-self: center; }
 
-.graph-layout { display: inline-flex; gap: 2px; padding: 2px; border-radius: calc(var(--radius) + 2px); background: var(--hover); }
+.graph-layout { display: inline-flex; gap: 2px; padding: 1px; border: 1px solid var(--button-line); border-radius: calc(var(--radius) + 2px); background: var(--hover); }
 .graph-layout .command { border: 0; background: transparent; color: var(--muted); }
 .graph-layout .command[aria-pressed='true'] { background: var(--surface); color: var(--ink); font-weight: 650; box-shadow: 0 1px 2px #0002; }
 .graph-impact-list li::after { content: none !important; }
@@ -1445,7 +1445,8 @@ input:not([type='checkbox']):not([type='radio']):focus-visible, select:focus-vis
 .center-graph .graph-controls { gap: 4px; }
 .center-graph .graph-zoom { gap: 4px; }
 .center-graph .graph-zoom .command:not(.graph-fit) { min-inline-size: var(--command-height); padding-inline: .25rem; display: inline-flex; align-items: center; justify-content: center; }
-.graph-reset:disabled { opacity: .45; cursor: default; }
+.graph-reset:disabled { color: var(--muted); cursor: default; }
+.graph-reset:disabled .icon { opacity: .45; }
 .graph-reset .icon { inline-size: .9375rem; block-size: .9375rem; }
 
 /* Внешний ответ через MCP (DeepWiki) */
@@ -1570,3 +1571,14 @@ input:not([type='checkbox']):not([type='radio']):focus-visible, select:focus-vis
 }
 /* A low window keeps the room for the code: the neighbours of the file are left to the graph */
 @media (max-height: 44rem) { .route-around { display: none; } }
+
+/* The graph toolbar has no band of its own: it lies over the top of the canvas, and its empty parts let the pointer through to the graph */
+.center-graph .graph-controls { grid-row: 1; grid-column: 1; position: relative; z-index: 2; align-self: start; border-block-end: 0; background: transparent; pointer-events: none; }
+.center-graph .graph-controls > * { pointer-events: auto; }
+.center-graph .graph-frame { grid-row: 1 / 4; }
+/* Over the graph each control keeps a fill of its own; hover, press and the chosen states still win over it */
+:where(.center-graph .graph-controls) .command { background: var(--surface); }
+
+/* The one way forward on "Маршрут" is filled with the accent, in every theme */
+.route-action.route-next { border-color: var(--accent); background: var(--accent); color: var(--source); font-weight: 600; }
+.route-action.route-next:is(:hover, :active) { background: color-mix(in srgb, var(--accent) 86%, var(--ink)); color: var(--source); }

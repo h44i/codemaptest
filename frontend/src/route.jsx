@@ -231,7 +231,7 @@ export function ProjectRoute({ active, snapshot, urls, openFile, selectCenter })
       <button className="command route-action" type="button" aria-disabled={at === 0} onClick={() => go(at - 1)}>← Назад</button>
       {step && <button className="command route-action" type="button" onClick={() => openFile(step.url)}>Открыть файл</button>}
       <p className="sr-only" role="status">{step ? `Шаг ${at} из ${total}: ${step.title}` : at === end ? 'Итоги маршрута' : ''}</p>
-      <button className="command route-action overview-primary route-next" type="button" onClick={() => go(at === end ? 0 : at + 1)}>{nextLabel}</button>
+      <button className="command route-action route-next" type="button" onClick={() => go(at === end ? 0 : at + 1)}>{nextLabel}</button>
     </footer>
   </section>;
 }

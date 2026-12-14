@@ -761,7 +761,8 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
   const fileShift = new Map();
   const shifted = (at, ...shifts) => shifts.reduce((point, shift) => ({ x: point.x + (shift?.x ?? 0), y: point.y + (shift?.y ?? 0) }), at);
   const rememberScheme = () => { schemeMoved = new Map(fileNodes().map((node) => [node.id(), { ...node.position() }])); };
-  let held = false; // the blocks were left standing where they were when one of them was closed
+  let held = false; // the blocks were left standing where they were when one of them was opened or closed
+  const pushes = new Map(); // opened block -> how far each other block stepped aside for it
   const isMoved = () => {
     if (activeMode === 'free') return held || blockShift.size > 0 || fileShift.size > 0;
     return fileNodes().some((node) => {
@@ -834,6 +835,7 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
   // Draws the map for what is open now: frames with files, cards for closed blocks and joined arrows between them.
   function drawBlocks() {
     held = false;
+    pushes.clear(); // the blocks are laid out anew, so there is nothing to step back from
     hover(null); // what was under the pointer is redrawn, and nothing may stay faded because of it
     graph.batch(() => {
       removeBlocks();
@@ -886,7 +888,10 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     if (!visible()) return;
     graph.resize();
     const shown = graph.elements(':visible');
-    graph.fit(shown, 24);
+    // The toolbar lies over the top of the canvas: the picture fits below it.
+    const top = Math.max(0, controls.getBoundingClientRect().bottom - canvas.getBoundingClientRect().top);
+    graph.fit(shown, 24 + top / 2);
+    graph.panBy({ x: 0, y: top / 2 });
     // A small graph is never shrunk until its text is unreadable: it starts at the top and is panned down.
     const cards = graph.nodes('.block').nonempty();
     const floor = cards ? .7 : .85;
@@ -894,7 +899,7 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     // The map is only enlarged while it still fits the width: a block cut off at the side is easy to miss.
     if (graph.nodes(':visible').length <= 60 && graph.zoom() < floor && (activeMode === 'scheme' || box.w * floor <= canvas.clientWidth)) {
       graph.zoom(floor);
-      graph.pan({ x: canvas.clientWidth / 2 - ((box.x1 + box.x2) / 2) * floor, y: 24 - box.y1 * floor });
+      graph.pan({ x: canvas.clientWidth / 2 - ((box.x1 + box.x2) / 2) * floor, y: 24 + top - box.y1 * floor });
     }
   }
 
@@ -1040,6 +1045,16 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     status.textContent = `Связь блоков: ${groupLabel(from)} → ${groupLabel(to)}`;
   }
 
+  // A double click only opens or closes the block: nothing is chosen, so the inspector does not cover the map.
+  function flipBlock(key) {
+    if (openKeys().has(key)) { foldBlock(key); return; }
+    clearSelection();
+    openInPlace(key);
+    highlight();
+    describe();
+    status.textContent = `Блок «${groupLabel(key)}» раскрыт`;
+  }
+
   // Brings a block into view without shrinking it until the names cannot be read.
   function focusBlock(key) {
     if (!visible()) return;
@@ -1058,8 +1073,8 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     });
   }
 
-  // A click on a block of the map only describes it: the map stays exactly as it stood. A block is opened by a double
-  // click or from the inspector; `bring` moves the camera to a block asked for from the inspector.
+  // A single click on a block of the map only describes it: the map stays exactly as it stood. A block is opened by a
+  // double click or from the inspector; `bring` moves the camera to a block asked for from the inspector.
   function selectBlock(key, bring = false) {
     clearSelection();
     selectedBlock = key;
@@ -1101,30 +1116,81 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     status.textContent = closing ? 'Все блоки свёрнуты' : 'Все блоки раскрыты';
   }
 
-  // Closing one block must not move the picture: the other blocks stay where they stand, the card takes the place of
-  // the frame and the camera is left alone. `covered` is the height of the panel that stays over the bottom of the graph.
+  const standing = () => ({
+    cards: new Map(graph.nodes('.block').map((node) => [node.data('key'), { ...node.position() }])),
+    places: new Map(fileNodes().filter((node) => !node.hasClass('is-collapsed')).map((node) => [node.id(), { ...node.position() }])),
+  });
+
+  // Puts the blocks back where `stood` has them, each moved by its own step.
+  function stand(stood, stepOf) {
+    graph.batch(() => {
+      graph.nodes('.block').forEach((node) => {
+        const at = stood.cards.get(node.data('key'));
+        if (at) node.position(shifted(at, stepOf(node.data('key'))));
+      });
+      fileNodes().forEach((node) => {
+        if (stood.places.has(node.id()) && !node.hasClass('is-collapsed')) node.position(shifted(stood.places.get(node.id()), stepOf(groupKey(node.id()))));
+      });
+    });
+  }
+
+  // Opening one block must not move the picture either: the camera is left alone, the frame grows down from where the top
+  // of the card was, and only the blocks beside and below it step out of its way, by as much as it has grown.
+  // closeInPlace takes those steps back.
+  function openInPlace(key) {
+    const stood = standing();
+    const around = graph.nodes('.block, .folder').filter((node) => node.data('key') !== key)
+      .map((node) => ({ key: node.data('key'), box: node.boundingBox({ includeLabels: false, includeOverlays: false }) }));
+    const card = stood.cards.get(key);
+    const before = new Map(pushes);
+    openedKeys.add(key);
+    drawBlocks();
+    const frame = graph.getElementById(`folder:${key}`);
+    if (!card || frame.empty()) return;
+    const whole = frame.boundingBox({ includeOverlays: false }); // with its title
+    const grown = { x: Math.max(0, (whole.w - CARD.w) / 2), y: Math.max(0, whole.h - CARD.h) };
+    // A block steps aside only along the side on which it stood apart from the card.
+    const step = (distance, apart, by) => (Math.abs(distance) >= apart ? Math.sign(distance) * by : 0);
+    const steps = new Map(around.map(({ key: other, box }) => [other, {
+      x: step((box.x1 + box.x2) / 2 - card.x, (CARD.w + box.w) / 2, grown.x),
+      y: Math.max(0, step((box.y1 + box.y2) / 2 - card.y, (CARD.h + box.h) / 2, grown.y)), // the frame does not grow up
+    }]));
+    stand(stood, (other) => steps.get(other));
+    const offset = { x: card.x - (whole.x1 + whole.x2) / 2, y: card.y - CARD.h / 2 - whole.y1 };
+    frame.children().positions((node) => shifted(node.position(), offset));
+    before.forEach((value, opened) => pushes.set(opened, value));
+    pushes.set(key, steps);
+    held = true;
+    syncReset();
+  }
+
+  // Closing one block must not move the picture: the other blocks stay where they stand (those that stepped aside for it
+  // step back), the card takes the place of the frame and the camera is left alone. `covered` is the height of the panel
+  // that stays over the bottom of the graph.
   function closeInPlace(key, covered = 0) {
-    const cards = new Map(graph.nodes('.block').map((node) => [node.data('key'), { ...node.position() }]));
-    const places = new Map(fileNodes().filter((node) => !node.hasClass('is-collapsed')).map((node) => [node.id(), { ...node.position() }]));
+    const stood = standing();
+    const steps = pushes.get(key);
+    const before = new Map(pushes);
+    before.delete(key);
     const frame = graph.getElementById(`folder:${key}`);
     let spot = null;
-    if (frame.nonempty()) { // the middle of the part of the frame that is seen
+    if (frame.nonempty()) { // the middle of the part of the frame that is seen; one opened in place goes back whole
       const box = frame.boundingBox({ includeLabels: false });
       const seen = graph.extent();
       const middle = (from, to, first, last) => (Math.max(from, first) + Math.min(to, last)) / 2;
-      spot = { x: middle(box.x1, box.x2, seen.x1, seen.x2), y: middle(box.y1, box.y2, seen.y1, seen.y2 - covered / graph.zoom()) };
+      spot = steps ? { x: (box.x1 + box.x2) / 2, y: frame.boundingBox({ includeOverlays: false }).y1 + CARD.h / 2 }
+        : { x: middle(box.x1, box.x2, seen.x1, seen.x2), y: middle(box.y1, box.y2, seen.y1, seen.y2 - covered / graph.zoom()) };
     }
     openKeys();
     openedKeys.delete(key);
     if (peekKey === key) peekKey = null;
     drawBlocks();
-    graph.batch(() => {
-      graph.nodes('.block').forEach((node) => {
-        const at = node.data('key') === key ? spot : cards.get(node.data('key'));
-        if (at) node.position(at);
-      });
-      fileNodes().forEach((node) => { if (places.has(node.id()) && !node.hasClass('is-collapsed')) node.position(places.get(node.id())); });
+    stand(stood, (other) => {
+      const step = steps?.get(other);
+      return step && { x: -step.x, y: -step.y };
     });
+    if (spot) graph.getElementById(blockId(key)).position(spot);
+    before.forEach((value, opened) => pushes.set(opened, value));
     held = true;
     syncReset();
   }
@@ -1146,7 +1212,7 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
   const cardViews = new Map();
 
   function coverCanvas(layer) {
-    const area = canvas.getBoundingClientRect();
+    const area = canvas.parentElement.getBoundingClientRect(); // the frame: the canvas is wider than it while a splitter is dragged
     const origin = view.getBoundingClientRect();
     Object.assign(layer.style, { left: `${area.left - origin.left}px`, top: `${area.top - origin.top}px`, width: `${area.width}px`, height: `${area.height}px` });
   }
@@ -1370,10 +1436,11 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
   const tapEdge = (edge) => (edge.hasClass('bundle') ? selectBundle(edge.data()) : selectEdge(edges[edge.data('index')]));
   graph.on('tap', 'node', (event) => {
     const node = event.target;
-    if (node.hasClass('block') || node.hasClass('folder')) selectBlock(node.data('key'));
-    else selectPath(node.id(), { still: true });
+    if (!node.hasClass('block') && !node.hasClass('folder')) selectPath(node.id(), { still: true });
   });
-  graph.on('dbltap', 'node.folder, node.block', (event) => toggleBlock(event.target.data('key')));
+  // `onetap` comes only when no second click followed, so a double click never brings up the inspector.
+  graph.on('onetap', 'node.folder, node.block', (event) => selectBlock(event.target.data('key')));
+  graph.on('dbltap', 'node.folder, node.block', (event) => flipBlock(event.target.data('key')));
   graph.on('tap', 'edge', (event) => tapEdge(event.target));
   // The block or the arrow under the pointer lights up and the cursor becomes a hand: both can be pressed.
   let hovered = null;
@@ -1524,6 +1591,8 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     }
   });
   observer.observe(canvas);
+  const frameObserver = new ResizeObserver(() => { placeCards(); placeFolds(); });
+  frameObserver.observe(canvas.parentElement);
   return () => {
     splitter.destroy();
     view.style.removeProperty('--details-height');
@@ -1533,6 +1602,7 @@ export function renderImportGraph(view, { nodes, edges, insight_url: insightUrl,
     cardLayer.remove();
     listeners.abort();
     observer.disconnect();
+    frameObserver.disconnect();
     themeObserver.disconnect();
     graph.destroy();
   };

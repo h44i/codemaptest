@@ -215,11 +215,11 @@ export function Workbench({ view, snapshot, center, selectCenter, openFile, show
       fallback: () => Math.round(15 * rem()),
       strip: 14,
       apply: (size) => (size === null ? workspace.style.removeProperty('--tree-width') : workspace.style.setProperty('--tree-width', `${size}px`)),
-      // The graph keeps its drawing size while the frame changes, otherwise it is cleared on every frame.
+      // The canvas is given its widest size for the whole drag: it is cleared once, and the frame only uncovers or covers it.
       onDragStart: () => {
         const { width, height } = workspace.querySelector('.graph-canvas')?.getBoundingClientRect() ?? {};
         if (width && height) {
-          workspace.style.setProperty('--graph-drag-width', `${width}px`);
+          workspace.style.setProperty('--graph-drag-width', `${Math.max(width, innerWidth)}px`);
           workspace.style.setProperty('--graph-drag-height', `${height}px`);
         }
       },
