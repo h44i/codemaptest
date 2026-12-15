@@ -1,4 +1,3 @@
-import { Icon } from './icons.jsx';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { requestJson, streamAnswer, tabArrow, withQuery } from './api.js';
 import { ASK_EVENT } from './ask.js';
